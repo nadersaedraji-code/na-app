@@ -54,9 +54,11 @@ const ORIGINAL_AND_ROMANIAN = {
   "1:6": ["Călăuzește-ne pe noi către Calea cea Dreaptă[1],", "ٱهۡدِنَا ٱلصِّرَٰطَ ٱلۡمُسۡتَقِيمَ", "[1] Islamul"],
 };
 
+export const VERSE_HISTORY_START = '2026-11-24';
+
 export function dailyVerse(day) {
   // Use a calendar date so DST and New Year cannot skip a verse.
-  const days = (Date.parse(day) - Date.UTC(2026, 10, 24)) / 86_400_000;
+  const days = (Date.parse(day) - Date.parse(VERSE_HISTORY_START)) / 86_400_000;
   const index = ((days % VERSES.length) + VERSES.length) % VERSES.length;
   const [ref, surah, en] = VERSES[index];
   const [ro, ar, roFootnote = ''] = ORIGINAL_AND_ROMANIAN[ref];

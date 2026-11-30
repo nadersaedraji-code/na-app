@@ -290,6 +290,14 @@ input:not([type="checkbox"]):not([type="radio"]),textarea{border:0;}
 .verse-welcome::backdrop{background:#120e1bb0;backdrop-filter:blur(6px);}
 .verse-welcome .verse{margin-bottom:10px;box-shadow:none;}
 .verse-welcome form{margin-top:8px;}
+.verse-history-button{margin-top:12px;min-height:36px;font-size:12px;}
+.verse-history{padding:16px;}
+.verse-history-header,.verse-history-nav{display:flex;justify-content:space-between;align-items:center;gap:10px;}
+.verse-history-header{margin-bottom:10px;}
+.verse-history-header h2{font-family:var(--serif);font-size:24px;font-weight:600;}
+.verse-history-header form{margin:0;}
+.verse-history>.verse-languages{margin-bottom:12px;}
+.verse-history-nav button:disabled{opacity:.4;}
 
 /* urgent banner --------------------------------------------------------- */
 .urgent{

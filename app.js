@@ -6,13 +6,13 @@
 
 import * as db from './db.js';
 import * as sync from './sync.js';
-import { dailyVerse } from './verses.js';
+import { dailyVerse, VERSE_HISTORY_START } from './verses.js';
 import { BACKEND } from './config.js';
 import {
   METHODS, PRAYER_ORDER, CLUJ_TIME_ZONE, dayTimes, suggest, nextPrayer, fmtTime as formatPrayerTime, fmtCountdown,
 } from './prayertimes.js';
 
-const APP_VERSION = '4.3.1';
+const APP_VERSION = '4.3.2';
 const LOCALE = 'en-GB';
 const FRESH_START_DAY = '2026-11-22';
 const FRESH_START_CUTOFF = Date.parse('2026-11-22T20:15:52Z');
@@ -22,6 +22,7 @@ const COUNTING_START_DAY = '2026-11-23';
    imaginary prayers from an imaginary partner. */
 const SEED_SAMPLE = false;
 const RELEASES = [
+  { v: '4.3.2', at: '30 Nov 2026', notes: "Browse past daily verses in English, Romanian, or Arabic." },
   { v: '4.3.1', at: '27 Nov 2026', notes: "Bring the daily verse back to the top of Prayer and compare both people side by side in Review." },
   { v: '4.3.0', at: '27 Nov 2026', notes: "See your partner’s prayers, scores and daily history first in a simpler layout." },
   { v: '4.2.4', at: '26 Nov 2026', notes: "Make Romanian and Arabic verses easier to read with dedicated fonts and roomier spacing." },
@@ -288,24 +289,66 @@ function greeting() {
 let verseLanguage = 'en';
 const verseDirection = (language) => language === 'ar' ? 'rtl' : 'ltr';
 
-function verseCard(day = dayKey(), welcome = false) {
+function verseLanguageButtons() {
+  return `<div class="verse-languages" role="group" aria-label="Verse language">
+          <button type="button" data-act="verse-language" data-language="ro" aria-label="Romanian translation" aria-pressed="${verseLanguage === 'ro'}">Ro</button>
+          <button type="button" data-act="verse-language" data-language="ar" aria-label="Arabic original" aria-pressed="${verseLanguage === 'ar'}">Ar</button>
+        </div>`;
+}
+
+function verseText(day) {
   const verse = dailyVerse(day);
+  return `<blockquote class="verse-translation" lang="${verseLanguage}" dir="${verseDirection(verseLanguage)}" aria-live="polite">${esc(verse[verseLanguage])}</blockquote>
+      <p class="verse-footnote" lang="ro"${verseLanguage === 'ro' && verse.roFootnote ? '' : ' hidden'}>${esc(verse.roFootnote)}</p>
+      <div class="verse-rule" aria-hidden="true"></div>
+      <div class="verse-ref">Surah ${esc(verse.surah)} · ${esc(verse.ref)}</div>
+      <div class="verse-source"${verseLanguage === 'ro' ? '' : ' hidden'}><a href="https://quranenc.com/en/browse/romanian_project/${verse.ref.replace(':', '/')}" target="_blank" rel="noopener noreferrer">Islam4ro.com · QuranEnc · v1.0.4</a></div>`;
+}
+
+function verseCard(day = dayKey(), welcome = false) {
   return `
     <section class="verse card" data-verse-day="${day}">
       <div class="verse-header">
         <div class="verse-label"${welcome ? ' id="daily-verse-title"' : ''}>Verse of the day</div>
-        <div class="verse-languages" role="group" aria-label="Verse language">
-          <button type="button" data-act="verse-language" data-language="ro" aria-label="Romanian translation" aria-pressed="${verseLanguage === 'ro'}">Ro</button>
-          <button type="button" data-act="verse-language" data-language="ar" aria-label="Arabic original" aria-pressed="${verseLanguage === 'ar'}">Ar</button>
-        </div>
+        ${verseLanguageButtons()}
       </div>
       <div class="verse-emblem" aria-hidden="true">✦</div>
-      <blockquote class="verse-translation" lang="${verseLanguage}" dir="${verseDirection(verseLanguage)}" aria-live="polite">${esc(verse[verseLanguage])}</blockquote>
-      <p class="verse-footnote" lang="ro"${verseLanguage === 'ro' && verse.roFootnote ? '' : ' hidden'}>${esc(verse.roFootnote)}</p>
-      <div class="verse-rule" aria-hidden="true"></div>
-      <div class="verse-ref">Surah ${esc(verse.surah)} · ${esc(verse.ref)}</div>
-      <div class="verse-source"${verseLanguage === 'ro' ? '' : ' hidden'}><a href="https://quranenc.com/en/browse/romanian_project/${verse.ref.replace(':', '/')}" target="_blank" rel="noopener noreferrer">Islam4ro.com · QuranEnc · v1.0.4</a></div>
+      ${verseText(day)}
+      <button class="btn ghost verse-history-button" type="button" data-act="verse-history">Verse history</button>
     </section>`;
+}
+
+const VERSE_HISTORY_PAGE_SIZE = 7;
+
+function showVerseHistory(end) {
+  const yesterday = dayKey(addDays(parseDay(dayKey()), -1));
+  const lastDay = end || yesterday;
+  const days = [];
+  for (let i = 0; i < VERSE_HISTORY_PAGE_SIZE; i++) {
+    const day = dayKey(addDays(parseDay(lastDay), -i));
+    if (day < VERSE_HISTORY_START) break;
+    days.push(day);
+  }
+  const older = dayKey(addDays(parseDay(lastDay), -VERSE_HISTORY_PAGE_SIZE));
+  const newer = dayKey(addDays(parseDay(lastDay), VERSE_HISTORY_PAGE_SIZE));
+  const dialog = $('#verse-history');
+  dialog.innerHTML = `
+    <header class="verse-history-header">
+      <h2 id="verse-history-title" tabindex="-1" autofocus>Verse history</h2>
+      <form method="dialog"><button type="submit" class="btn ghost">Close</button></form>
+    </header>
+    ${verseLanguageButtons()}
+    ${days.length ? days.map((day) => `<article class="verse card" data-verse-day="${day}">
+      <h3 class="verse-label">${esc(parseDay(day).toLocaleDateString(LOCALE, { day: 'numeric', month: 'long', year: 'numeric' }))}</h3>
+      ${verseText(day)}
+    </article>`).join('') : '<p>No past verses yet.</p>'}
+    <nav class="verse-history-nav" aria-label="Verse history pages">
+      <button class="btn ghost" type="button" data-act="verse-history" data-end="${older}" ${older < VERSE_HISTORY_START ? 'disabled' : ''}>Older</button>
+      <button class="btn ghost" type="button" data-act="verse-history" data-end="${newer < yesterday ? newer : yesterday}" ${lastDay >= yesterday ? 'disabled' : ''}>Newer</button>
+    </nav>`;
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  $('#verse-history-title').focus({ preventScroll: true });
 }
 
 function toggleVerseLanguage(language) {
@@ -319,9 +362,9 @@ function toggleVerseLanguage(language) {
     quote.textContent = verse[verseLanguage];
     card.querySelector('.verse-footnote').hidden = verseLanguage !== 'ro' || !verse.roFootnote;
     card.querySelector('.verse-source').hidden = verseLanguage !== 'ro';
-    for (const button of card.querySelectorAll('[data-language]')) {
-      button.setAttribute('aria-pressed', String(button.dataset.language === verseLanguage));
-    }
+  }
+  for (const button of document.querySelectorAll('[data-act="verse-language"]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.language === verseLanguage));
   }
 }
 
@@ -331,7 +374,7 @@ function updateDailyVerse({ welcome = false } = {}) {
   const day = dayKey();
   const card = $('#screen [data-verse-day]');
   if (card && card.dataset.verseDay !== day) card.outerHTML = verseCard(day);
-  if (!welcome || lastVerseWelcome === day || $('#overlay-root .sheet')) return;
+  if (!welcome || lastVerseWelcome === day || $('#overlay-root .sheet, #verse-history[open]')) return;
 
   try {
     if (localStorage.getItem('na:daily-verse-seen') === day) return;
@@ -2671,6 +2714,7 @@ function pickScore(button) {
 
 const ACTIONS = {
   'verse-language': (el) => toggleVerseLanguage(el.dataset.language),
+  'verse-history': (el) => showVerseHistory(el.dataset.end),
   tab: (el) => go(el.dataset.view),
   'score-pick': (el) => pickScore(el),
   'trend-person': (el) => {

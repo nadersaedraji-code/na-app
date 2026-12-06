@@ -538,22 +538,20 @@ input:not([type="checkbox"]):not([type="radio"]),textarea{border:0;}
 .chart .axis{fill:var(--ink-3);font-size:9px;text-anchor:end;font-family:var(--font);}
 .chart-legend{display:flex;gap:16px;font-size:12px;color:var(--ink-2);flex-wrap:wrap;}
 .chart-legend span{display:inline-flex;align-items:center;gap:6px;}
-.chart-legend b{color:var(--ink);font-weight:650;}
-.chart-legend .dot{width:8px;height:8px;border-radius:50%;display:block;}
-.chart-legend .h{background:var(--pink);}
-.chart-legend .p{background:var(--a);}
+.grade-trend{--chart-mine:var(--pink);--chart-partner:#87CBF6;}
+[data-theme="light"] .grade-trend{--chart-partner:#256C9D;}
+.grade-trend h3{margin-bottom:8px;font-size:16px;font-weight:650;}
+.chart-key{width:16px;border-top:2px solid var(--chart-mine);}
+.chart-key.partner{border-top:2px dashed var(--chart-partner);}
 .chart-x{display:flex;justify-content:space-between;font-size:10.5px;color:var(--ink-3);margin-top:8px;}
 .chart-note{font-size:10.5px;color:var(--ink-3);margin-top:7px;}
 .empty-note{font-size:13px;color:var(--ink-3);line-height:1.6;text-align:center;padding:10px 4px;}
 .empty-note b{display:block;color:var(--ink-2);font-size:14px;font-weight:600;margin-bottom:4px;}
-.grade-trend .seg{margin:0 0 16px;}
-.grade-trend .seg button[aria-pressed="true"]{background:var(--card-hi);color:var(--ink);}
-.grade-person{font-size:14px;font-weight:600;margin-bottom:14px;}
 .grade-line{fill:none;stroke-width:2.5;stroke-linecap:round;stroke-linejoin:round;}
-.grade-line.satisfaction{stroke:var(--pink);}
-.grade-line.productivity{stroke:var(--a);}
-.chart circle.satisfaction{fill:var(--pink);}
-.chart circle.productivity{fill:var(--a);}
+.grade-line.mine{stroke:var(--chart-mine);}
+.grade-line.partner{stroke:var(--chart-partner);stroke-dasharray:4 4;}
+.grade-point.mine{fill:var(--chart-mine);}
+.grade-point.partner{fill:none;stroke:var(--chart-partner);stroke-width:1.6;pointer-events:all;}
 .history-date{display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:18px;}
 .history-date button{width:40px;height:40px;flex:none;border-radius:12px;background:var(--card-flat);font-size:24px;}
 .history-date button:disabled{opacity:.35;}

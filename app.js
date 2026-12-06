@@ -12,7 +12,7 @@ import {
   METHODS, PRAYER_ORDER, CLUJ_TIME_ZONE, dayTimes, suggest, nextPrayer, fmtTime as formatPrayerTime, fmtCountdown,
 } from './prayertimes.js';
 
-const APP_VERSION = '4.3.2';
+const APP_VERSION = '4.3.3';
 const LOCALE = 'en-GB';
 const FRESH_START_DAY = '2026-11-22';
 const FRESH_START_CUTOFF = Date.parse('2026-11-22T20:15:52Z');
@@ -22,6 +22,7 @@ const COUNTING_START_DAY = '2026-11-23';
    imaginary prayers from an imaginary partner. */
 const SEED_SAMPLE = false;
 const RELEASES = [
+  { v: '4.3.3', at: '6 Dec 2026', notes: "Compare both people on separate Satisfaction and Productivity charts." },
   { v: '4.3.2', at: '30 Nov 2026', notes: "Browse past daily verses in English, Romanian, or Arabic." },
   { v: '4.3.1', at: '27 Nov 2026', notes: "Bring the daily verse back to the top of Prayer and compare both people side by side in Review." },
   { v: '4.3.0', at: '27 Nov 2026', notes: "See your partner’s prayers, scores and daily history first in a simpler layout." },
@@ -240,7 +241,6 @@ const S = {
   viewerId: null,
   viewingAs: null,
   view: 'prayer',
-  trendMember: 'mine',
   historyDay: null,
   recapMember: 'mine',
   recapWeek: null,
@@ -1782,50 +1782,48 @@ function scoreControl(field, label, value, question) {
 
 /** Plot only recorded scores. Missing days never become zero. */
 function gradeTrend(who, partner) {
-  const member = S.trendMember === 'partner' && partner ? partner : who;
   const today = dayKey();
   const start = statsStart();
+  const people = partner ? [who, partner] : [who];
   const days = [];
   for (let i = 29; i >= 0; i--) {
     const day = dayKey(addDays(parseDay(today), -i));
-    if (day >= start) days.push({ day, review: reviewFor(member.id, day) });
+    if (day >= start) days.push(day);
   }
+  const reviews = people.map((member) => days.map((day) => reviewFor(member.id, day)));
   const w = 320, h = 146, left = 27, right = 10, top = 12, bottom = 22;
-  const x = (i) => left + (i / Math.max(1, days.length - 1)) * (w - left - right);
-  const y = (score) => top + ((10 - displayedScore(score)) / 9) * (h - top - bottom);
-  const line = (key) => {
-    const recorded = days.map(({ review }, i) => {
-      const score = review?.[key];
-      return Number.isFinite(score) ? { i, score } : null;
-    }).filter(Boolean);
-    return recorded.map(({ i, score }, n) =>
-      `${n ? 'L' : 'M'}${x(i).toFixed(1)} ${y(score).toFixed(1)}`).join(' ');
-  };
-  const points = (key, cls) => days.map(({ day, review }, i) =>
-    Number.isFinite(review?.[key])
-      ? `<circle class="${cls}" cx="${x(i).toFixed(1)}" cy="${y(review[key]).toFixed(1)}" r="3.3"><title>${esc(dayLabel(day))}: ${key === 'happiness' ? 'Satisfaction' : 'Productivity'} ${displayedScore(review[key])}/10</title></circle>`
-      : '').join('');
-  const hasGrades = days.some(({ review }) =>
-    Number.isFinite(review?.happiness) || Number.isFinite(review?.productivity));
+  const x = (i) => left + (days.length === 1 ? .5 : i / (days.length - 1)) * (w - left - right);
+  const y = (score) => top + ((10 - score) / 9) * (h - top - bottom);
+  const grid = [1, 5, 10].map((n) => `<line class="grid" x1="${left}" x2="${w - right}" y1="${y(n)}" y2="${y(n)}"/><text class="axis" x="${left - 7}" y="${y(n) + 3}">${n}</text>`).join('');
+  const firstDay = days.length && parseDay(days[0]).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
 
   return `
     <div class="section-title">Scores over time</div>
-    <section class="card card-pad grade-trend">
-      ${partner ? `<div class="seg" role="group" aria-label="Whose scores">
-        <button data-act="trend-person" data-person="mine" aria-pressed="${member.id === who.id}">Mine</button>
-        <button data-act="trend-person" data-person="partner" aria-pressed="${member.id === partner.id}">${esc(partner.name)}</button>
-      </div>` : `<div class="grade-person">${esc(who.name)}</div>`}
-      <div class="chart-legend"><span><i class="dot h"></i>Satisfaction</span><span><i class="dot p"></i>Productivity</span></div>
-      ${hasGrades ? `<svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${esc(member.name)}'s satisfaction and productivity scores over the last ${days.length} ${days.length === 1 ? 'day' : 'days'}, on a scale from 1 to 10">
-      ${[1, 5, 10].map((n) => `<line class="grid" x1="${left}" x2="${w - right}" y1="${y(n)}" y2="${y(n)}"/><text class="axis" x="${left - 7}" y="${y(n) + 3}">${n}</text>`).join('')}
-        <path class="grade-line satisfaction" d="${line('happiness')}"/>
-        <path class="grade-line productivity" d="${line('productivity')}"/>
-        ${points('happiness', 'satisfaction')}${points('productivity', 'productivity')}
-      </svg>
-      <div class="chart-x"><span>${days.length ? parseDay(days[0].day).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' }) : ''}</span><span>Today</span></div>
-      <p class="chart-note">Only days with a saved score are plotted.</p>`
-      : `<p class="empty-note">No scores yet. Your first review will appear here.</p>`}
-    </section>`;
+    ${[['happiness', 'Satisfaction'], ['productivity', 'Productivity']].map(([field, label]) => {
+      const series = people.map((member, index) => {
+        const points = reviews[index].flatMap((review, i) => {
+          const score = displayedScore(review?.[field]);
+          return score === null ? [] : [{ day: days[i], score, x: x(i).toFixed(1), y: y(score).toFixed(1) }];
+        });
+        return { name: member.name, style: index === 0 ? 'mine' : 'partner', points };
+      });
+      return `<section class="card card-pad grade-trend">
+        <h3>${label}</h3>
+        <div class="chart-legend">${series.map(({ name, style, points }) =>
+          `<span><i class="chart-key ${style}" aria-hidden="true"></i>${esc(name)}${points.length ? '' : ' · no scores'}</span>`).join('')}</div>
+        ${series.some(({ points }) => points.length) ? `
+          <svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label} scores for ${esc(people.map(({ name }) => name).join(' and '))}, ${esc(firstDay)} to today, on a scale from 1 to 10">
+            ${grid}
+            ${series.map(({ style, points }) => points.length > 1 ? `<path class="grade-line ${style}" d="${points.map((point, i) => `${i ? 'L' : 'M'}${point.x} ${point.y}`).join(' ')}"/>` : '').join('')}
+            ${series.map(({ name, style, points }) => points.map((point) =>
+              `<circle class="grade-point ${style}" cx="${point.x}" cy="${point.y}" r="${style === 'mine' ? 3 : 4.3}"><title>${esc(name)} · ${esc(dayLabel(point.day))}: ${point.score}/10</title></circle>`
+            ).join('')).join('')}
+          </svg>
+          <div class="chart-x">${days.length > 1 ? `<span>${esc(firstDay)}</span>` : ''}<span>Today</span></div>`
+          : '<p class="empty-note">No saved scores in this period.</p>'}
+      </section>`;
+    }).join('')}
+    <p class="chart-note">Last 30 days · only saved scores are plotted.</p>`;
 }
 
 function weeklyRecap(who, partner) {
@@ -2717,10 +2715,6 @@ const ACTIONS = {
   'verse-history': (el) => showVerseHistory(el.dataset.end),
   tab: (el) => go(el.dataset.view),
   'score-pick': (el) => pickScore(el),
-  'trend-person': (el) => {
-    S.trendMember = el.dataset.person === 'partner' ? 'partner' : 'mine';
-    refresh();
-  },
   'recap-person': (el) => {
     S.recapMember = el.dataset.person === 'partner' ? 'partner' : 'mine';
     refresh();

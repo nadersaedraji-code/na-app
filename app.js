@@ -12,7 +12,7 @@ import {
   METHODS, PRAYER_ORDER, CLUJ_TIME_ZONE, dayTimes, suggest, nextPrayer, fmtTime as formatPrayerTime, fmtCountdown,
 } from './prayertimes.js';
 
-const APP_VERSION = '4.3.4';
+const APP_VERSION = '4.3.5';
 const LOCALE = 'en-GB';
 const FRESH_START_DAY = '2026-11-22';
 const FRESH_START_CUTOFF = Date.parse('2026-11-22T20:15:52Z');
@@ -22,6 +22,7 @@ const COUNTING_START_DAY = '2026-11-23';
    imaginary prayers from an imaginary partner. */
 const SEED_SAMPLE = false;
 const RELEASES = [
+  { v: '4.3.5', at: '17 Dec 2026', notes: "Weekly recap weeks now run Wednesday to Tuesday." },
   { v: '4.3.4', at: '15 Dec 2026', notes: "Weekly recap weeks now run Tuesday to Monday." },
   { v: '4.3.3', at: '6 Dec 2026', notes: "Compare both people on separate Satisfaction and Productivity charts." },
   { v: '4.3.2', at: '30 Nov 2026', notes: "Browse past daily verses in English, Romanian, or Arabic." },
@@ -1829,14 +1830,14 @@ function gradeTrend(who, partner) {
 
 function weeklyRecap(who, partner) {
   const start = statsStart();
-  const tuesday = (date) => addDays(date, -((date.getDay() + 5) % 7));
+  const wednesday = (date) => addDays(date, -((date.getDay() + 4) % 7));
   const weeks = [];
-  const lastMonday = addDays(tuesday(parseDay(dayKey())), -1);
-  for (let date = tuesday(parseDay(start)); date <= lastMonday; date = addDays(date, 7)) {
+  const lastTuesday = addDays(wednesday(parseDay(dayKey())), -1);
+  for (let date = wednesday(parseDay(start)); date <= lastTuesday; date = addDays(date, 7)) {
     weeks.push({ from: dayKey(date), to: dayKey(addDays(date, 6)) });
   }
   if (!weeks.length) return `<div class="section-title">Weekly recap</div>
-    <div class="card card-pad empty-note">Your first weekly recap appears after Monday. No notification needed.</div>`;
+    <div class="card card-pad empty-note">Your first weekly recap appears after Tuesday. No notification needed.</div>`;
 
   const index = S.recapWeek === null ? weeks.length - 1 : clamp(S.recapWeek, 0, weeks.length - 1);
   const week = weeks[index];

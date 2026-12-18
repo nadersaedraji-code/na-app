@@ -12,7 +12,7 @@ import {
   METHODS, PRAYER_ORDER, CLUJ_TIME_ZONE, dayTimes, suggest, nextPrayer, fmtTime as formatPrayerTime, fmtCountdown,
 } from './prayertimes.js';
 
-const APP_VERSION = '4.3.6';
+const APP_VERSION = '4.4.0';
 const LOCALE = 'en-GB';
 const FRESH_START_DAY = '2026-12-19';
 const FRESH_START_CUTOFF = Date.parse('2026-12-18T10:45:00Z');
@@ -22,6 +22,7 @@ const COUNTING_START_DAY = '2026-12-19';
    imaginary prayers from an imaginary partner. */
 const SEED_SAMPLE = false;
 const RELEASES = [
+  { v: '4.4.0', at: '18 Dec 2026', notes: "Elevated Celestial Sanctuary design with interactive Day Arc, drag-to-rate score controls, and touch-scrubbable trend charts." },
   { v: '4.3.6', at: '18 Dec 2026', notes: "Weeks now start on Saturday (19 Dec 2026) and earlier history is cleared." },
   { v: '4.3.5', at: '17 Dec 2026', notes: "Weekly recap weeks now run Wednesday to Tuesday." },
   { v: '4.3.4', at: '15 Dec 2026', notes: "Weekly recap weeks now run Tuesday to Monday." },
@@ -275,6 +276,63 @@ const clamp = (n, a, b) => Math.min(b, Math.max(a, n));
 const displayedScore = (n) => Number.isFinite(n) ? clamp(n, 1, 10) : null;
 const haptic = (ms = 8) => { try { navigator.vibrate?.(ms); } catch { /* iOS */ } };
 
+function sparkleBurst(origin, color = 'var(--pink)', count = 10) {
+  if (window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  let cx = window.innerWidth / 2;
+  let cy = window.innerHeight / 2;
+  if (origin && typeof origin.getBoundingClientRect === 'function') {
+    const r = origin.getBoundingClientRect();
+    cx = r.left + r.width / 2;
+    cy = r.top + r.height / 2;
+  } else if (origin && Number.isFinite(origin.x) && Number.isFinite(origin.y)) {
+    cx = origin.x;
+    cy = origin.y;
+  }
+  let layer = document.querySelector('.sparkle-layer');
+  if (!layer) {
+    layer = document.createElement('div');
+    layer.className = 'sparkle-layer';
+    layer.setAttribute('aria-hidden', 'true');
+    document.body.appendChild(layer);
+  }
+  const colors = Array.isArray(color) ? color : [color];
+  for (let i = 0; i < count; i++) {
+    const p = document.createElement('span');
+    p.className = 'sparkle-particle';
+    const angle = (Math.PI * 2 * i) / count + (Math.random() - 0.5) * 0.45;
+    const dist = 26 + Math.random() * 42;
+    p.style.left = `${cx}px`;
+    p.style.top = `${cy}px`;
+    p.style.setProperty('--dx', `${(Math.cos(angle) * dist).toFixed(1)}px`);
+    p.style.setProperty('--dy', `${(Math.sin(angle) * dist).toFixed(1)}px`);
+    p.style.setProperty('--sc', (0.7 + Math.random() * 0.7).toFixed(2));
+    p.style.setProperty('--sp-color', colors[i % colors.length]);
+    layer.appendChild(p);
+    setTimeout(() => p.remove(), 750);
+  }
+}
+
+let countdownTimer = null;
+function tickLiveCountdowns() {
+  const now = Date.now();
+  for (const el of document.querySelectorAll('[data-live-countdown]')) {
+    const target = Number(el.dataset.liveCountdown);
+    if (Number.isFinite(target)) el.textContent = fmtCountdown(target - now);
+  }
+  for (const bar of document.querySelectorAll('[data-live-window-start]')) {
+    const start = Number(bar.dataset.liveWindowStart);
+    const end = Number(bar.dataset.liveWindowEnd);
+    if (Number.isFinite(start) && Number.isFinite(end) && end > start) {
+      const pct = clamp(((now - start) / (end - start)) * 100, 0, 100);
+      bar.style.width = `${pct.toFixed(1)}%`;
+    }
+  }
+}
+function startCountdownTicker() {
+  clearInterval(countdownTimer);
+  countdownTimer = setInterval(tickLiveCountdowns, 30000);
+}
+
 const dayKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
 const parseDay = (k) => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
@@ -317,7 +375,10 @@ function verseCard(day = dayKey(), welcome = false) {
       </div>
       <div class="verse-emblem" aria-hidden="true">✦</div>
       ${verseText(day)}
-      <button class="btn ghost verse-history-button" type="button" data-act="verse-history">Verse history</button>
+      ${welcome ? '' : `<div class="verse-actions">
+        <button class="btn ghost verse-history-button" type="button" data-act="verse-history">Verse history</button>
+        <button class="btn ghost" type="button" data-act="copy-verse" data-day="${day}" aria-label="Copy daily verse">${I.copy}<span>Copy</span></button>
+      </div>`}
     </section>`;
 }
 
@@ -360,6 +421,9 @@ function toggleVerseLanguage(language) {
   for (const card of document.querySelectorAll('[data-verse-day]')) {
     const verse = dailyVerse(card.dataset.verseDay);
     const quote = card.querySelector('.verse-translation');
+    quote.classList.remove('verse-swap');
+    void quote.offsetWidth;
+    quote.classList.add('verse-swap');
     quote.lang = verseLanguage;
     quote.dir = verseDirection(verseLanguage);
     quote.textContent = verse[verseLanguage];
@@ -585,10 +649,12 @@ async function boot() {
 
   // The room changes light with the actual sky, even when the app stays open.
   applySky();
+  startCountdownTicker();
   setInterval(() => { applySky(); updateDailyVerse(); }, 4 * 60 * 1000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     applySky();
+    tickLiveCountdowns();
     updateDailyVerse({ welcome: true });
   });
 }
@@ -643,7 +709,7 @@ function applyTheme() {
   const dark = pref === 'dark' || (pref === 'system' && !window.matchMedia('(prefers-color-scheme: light)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', dark ? '#151017' : '#F7EFF1');
+  if (meta) meta.setAttribute('content', dark ? '#0F0B14' : '#F8F0F1');
   applySky();
 }
 
@@ -964,6 +1030,11 @@ const I = {
   flask: icon('<path d="M9.2 3h5.6M10.2 3v6.2L5.6 18a2 2 0 0 0 1.7 3h9.4a2 2 0 0 0 1.7-3l-4.6-8.8V3"/>'),
   trash: icon('<path d="M4.2 7h15.6M9.6 7V4.4h4.8V7M6.6 7l.9 13h9l.9-13"/>'),
   check: icon('<path d="M20 6 9 17l-5-5"/>'),
+  sun: icon('<circle cx="12" cy="12" r="4.2"/><path d="M12 2.4v2.2M12 19.4v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.4 12h2.2M19.4 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/>'),
+  moon: icon('<path d="M20.4 13.8A8.2 8.2 0 1 1 10.2 3.6a6.4 6.4 0 0 0 10.2 10.2Z"/>'),
+  copy: icon('<rect x="9" y="9" width="11" height="11" rx="2.4"/><path d="M5 15H4.4A1.8 1.8 0 0 1 2.6 13.2V4.4A1.8 1.8 0 0 1 4.4 2.6h8.8A1.8 1.8 0 0 1 15 4.4V5"/>'),
+  pencil: icon('<path d="M16.6 3.4a2.1 2.1 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5Z"/>'),
+  sparkle: icon('<path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/>'),
 };
 
 const TABS = [
@@ -1012,7 +1083,7 @@ function positionTabPill() {
   const r = active.getBoundingClientRect();
   const b = inner.getBoundingClientRect();
   pill.style.width = `${r.width}px`;
-  pill.style.transform = `translateX(${r.left - b.left}px)`;
+  pill.style.transform = `translateX(${r.left - b.left - inner.clientLeft}px)`;
 }
 
 window.addEventListener('resize', positionTabPill);
@@ -1406,25 +1477,36 @@ function dayArc(who) {
     const [x, y] = P(frac);
     const r = getPrayer(who.id, day, k);
     const st = r?.mosque ? 'mosque' : r?.status || 'pending';
-    return `<circle class="arc-dot" data-state="${st}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="4.3"></circle>`;
+    const stLabel = r?.mosque ? 'At the mosque' : (STATUS_LABEL[st] || st);
+    const active = now >= t[k].getTime() && now < t.onTimeEnd[k].getTime();
+    const labelY = Math.min(99, y + 13.5);
+    return `<g class="arc-node" data-act="log" data-key="${k}" data-active="${active ? '1' : '0'}" role="button" tabindex="0" aria-label="Log ${PMETA[k].name} (${stLabel})">
+      <circle class="arc-hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="11"></circle>
+      ${active ? `<circle class="arc-node-pulse" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8"></circle>` : ''}
+      <circle class="arc-dot" data-state="${st}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${active ? '5.2' : '4.5'}"></circle>
+      <text class="arc-node-lbl" x="${x.toFixed(1)}" y="${labelY.toFixed(1)}">${PMETA[k].name[0]}</text>
+    </g>`;
   }).join('');
 
   const np = nextPrayer(t);
   const night = now >= isha || now < fajr;
+  const sourceTag = clujSelected()
+    ? `<span class="arc-source">${(np.tomorrow ? t.nextFajrSource : t.source) === 'mawaqit' ? 'Mawaqit · Cluj' : 'Calculated · Cluj'}</span>`
+    : '';
 
   return `
-    <section class="dayarc">
+    <section class="dayarc" aria-label="Daily prayer arc">
       <div class="arc-head">
         <div>
-          <div class="arc-k">${np.tomorrow ? 'Tomorrow' : 'Next'}</div>
-          <div class="arc-next">${PMETA[np.key].name} <b class="num">${fmtTime(np.at)}</b></div>
+          <div class="arc-k">${np.tomorrow ? 'Tomorrow' : 'Next prayer'}${sourceTag}</div>
+          <div class="arc-next">${PMETA[np.key].name}<b class="num">${fmtTime(np.at)}</b></div>
         </div>
-        <div class="arc-in num">in <b>${fmtCountdown(np.at - new Date())}</b></div>
+        <div class="arc-in num">in <b data-live-countdown="${np.at.getTime()}">${fmtCountdown(np.at - new Date())}</b></div>
       </div>
 
-      <svg class="arc-svg" viewBox="0 0 300 104" aria-hidden="true">
+      <svg class="arc-svg" viewBox="0 0 300 106">
         ${night ? `<defs><mask id="naMoonMask">
-          <rect width="300" height="104" fill="#000"/>
+          <rect width="300" height="106" fill="#000"/>
           <circle cx="${xc.toFixed(1)}" cy="${yc.toFixed(1)}" r="5.9" fill="#fff"/>
           <circle cx="${(xc + 2.7).toFixed(1)}" cy="${(yc - 1.2).toFixed(1)}" r="5.1" fill="#000"/>
         </mask></defs>` : ''}
@@ -1439,7 +1521,7 @@ function dayArc(who) {
 
       <div class="arc-foot">
         <span>Fajr <b class="num">${fmtTime(t.fajr)}</b></span>
-        <span class="arc-now-label">now</span>
+        <span class="arc-now-label">tap a prayer</span>
         <span>Isha <b class="num">${fmtTime(t.isha)}</b></span>
       </div>
     </section>`;
@@ -1592,39 +1674,60 @@ function closingSoon(memberId) {
 /* ============================================================
    View — Prayer
    ============================================================ */
+function themeToggleButton() {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  return `<button class="theme-btn" type="button" data-act="toggle-theme" aria-label="${dark ? 'Switch to light theme' : 'Switch to dark theme'}" title="${dark ? 'Light mode' : 'Dark mode'}">${dark ? I.sun : I.moon}</button>`;
+}
+
 function viewPrayer() {
   const who = actor();
   if (!who) return '';
   const p = other(who);
   const today = dayKey();
   const t = times(today);
-  const np = nextPrayer(t);
   const soon = closingSoon(who.id);
+  const nowMs = Date.now();
 
   const rows = PRAYER_ORDER.map((k) => {
     const rec = getPrayer(who.id, today, k);
     const state = rec?.status || 'pending';
     const fresh = S.justLogged === k && state !== 'pending' ? ' data-fresh="1"' : '';
     const flood = state === 'ontime' ? 'var(--ok)' : state === 'combined' ? 'var(--combined)' : state === 'late' ? 'var(--late)' : state === 'missed' ? 'var(--miss)' : state === 'period' ? 'var(--pink)' : 'transparent';
+    const wStart = t[k].getTime();
+    const wEnd = t.onTimeEnd[k].getTime();
+    const active = nowMs >= wStart && nowMs < wEnd;
+    const pct = active ? clamp(((nowMs - wStart) / Math.max(1, wEnd - wStart)) * 100, 0, 100) : 0;
     return `
-      <button class="prow" data-act="log" data-key="${k}" data-state="${state}" data-mosque="${rec?.mosque ? '1' : '0'}"${fresh} style="--flood:${flood}">
+      <button class="prow" data-act="log" data-key="${k}" data-state="${state}" data-mosque="${rec?.mosque ? '1' : '0'}" data-active="${active ? '1' : '0'}"${fresh} style="--flood:${flood}">
         <span class="glyph">${state === 'ontime' ? '✓' : state === 'combined' ? '↔' : state === 'late' ? '◔' : state === 'missed' ? '✕' : state === 'period' ? '—' : '○'}</span>
         <span class="meta">
           <span class="name">${PMETA[k].name}${rec?.mosque ? `<span class="mosque-tag">${I.mosque} Mosque</span>` : ''}<span class="ar">${PMETA[k].ar}</span></span>
-          <span class="window num">${fmtTime(t[k])} – ${fmtTime(t.onTimeEnd[k])}</span>
+          <span class="window num">${fmtTime(t[k])} – ${fmtTime(t.onTimeEnd[k])}${active ? `<span class="now-tag"><i class="live-dot"></i>Now</span>` : ''}</span>
+          ${active ? `<span class="window-progress"><u data-live-window-start="${wStart}" data-live-window-end="${wEnd}" style="width:${pct.toFixed(1)}%"></u></span>` : ''}
         </span>
         <span class="pill ${state}"><span class="dot"></span>${STATUS_LABEL[state]}</span>
       </button>`;
   }).join('');
 
+  const pCount = p ? validPrayerCount(p.id, today) : 0;
+  const pCirc = 113.1;
   const partnerCard = p ? `
-    <div class="card partner">
-      <div class="who">
-        <span class="avatar" style="box-shadow:0 0 0 2px ${p.color}44">${p.avatar}</span>
-        <span>
-          <h2 class="name">${esc(p.name)} today</h2>
-          <span class="count num">${validPrayerCount(p.id, today)} of 5 count toward the streak</span>
-        </span>
+    <div class="card partner" style="--partner-tone:${p.color || 'var(--pink)'}">
+      <div class="partner-head">
+        <div class="who">
+          <span class="avatar" style="box-shadow:0 0 0 2px ${p.color}55, 0 0 14px -4px ${p.color}55">${p.avatar}</span>
+          <span>
+            <h2 class="name">${esc(p.name)} today</h2>
+            <span class="count num">${pCount} of 5 count toward the streak</span>
+          </span>
+        </div>
+        <div class="partner-ring-wrap" aria-hidden="true">
+          <svg class="partner-ring" viewBox="0 0 44 44">
+            <circle class="bg" cx="22" cy="22" r="18"></circle>
+            <circle class="fg" cx="22" cy="22" r="18" stroke-dasharray="${pCirc}" stroke-dashoffset="${(pCirc * (1 - pCount / 5)).toFixed(1)}"></circle>
+          </svg>
+          <b class="num">${pCount}/5</b>
+        </div>
       </div>
       ${dailyScores(p.id, today)}
       <div class="partner-prayers">
@@ -1635,9 +1738,9 @@ function viewPrayer() {
           return `<button class="partner-prayer" data-act="react-prayer" data-id="${r?.id || ''}" ${r ? '' : 'disabled'}
             aria-label="${esc(p.name)} · ${PMETA[k].name} · ${STATUS_LABEL[st]}${r?.mosque ? ' · mosque' : ''}${r ? ' · send a reaction' : ''}">
             <span class="partner-prayer-name">${PMETA[k].name}</span>
-            <span class="pill ${st}"><span class="dot"></span>${STATUS_LABEL[st]}</span>
             ${r?.mosque ? `<span class="partner-mosque">${I.mosque} Mosque</span>` : ''}
-            ${react ? `<span aria-hidden="true">${react.emoji}</span>` : ''}
+            <span class="pill ${st}"><span class="dot"></span>${STATUS_LABEL[st]}</span>
+            ${react ? `<span class="partner-react-badge" aria-hidden="true">${react.emoji}</span>` : (r ? '<span class="partner-cheer-hint" aria-hidden="true">♡</span>' : '')}
           </button>`;
         }).join('')}
       </div>
@@ -1656,7 +1759,10 @@ function viewPrayer() {
         <div class="eyebrow">${new Date().toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
         <h1>${greeting()},<br>${esc(who.name)}</h1>
       </div>
-       <button class="head-avatar" data-act="open-settings" aria-label="Settings" style="box-shadow:0 0 0 3px ${who.color}30">${who.avatar}</button>
+      <div class="head-actions">
+        ${themeToggleButton()}
+        <button class="head-avatar" data-act="open-settings" aria-label="Settings" style="box-shadow:0 0 0 3px ${who.color}38">${who.avatar}${sync.isOn() ? '<span class="sync-dot" title="Synced"></span>' : ''}</button>
+      </div>
     </header>
 
     ${verseCard(today)}
@@ -1669,14 +1775,7 @@ function viewPrayer() {
       <span>${PMETA[soon.k].name} ends in ${soon.mins} min — not logged yet</span>
     </button>` : ''}
 
-    <div class="card prayer-next">
-      <div class="hero-copy">
-        ${clujSelected() ? `<div class="next-meta">${(np.tomorrow ? t.nextFajrSource : t.source) === 'mawaqit' ? 'Mawaqit · Cluj local time' : 'Calculated · Cluj local time'}</div>` : ''}
-        <div class="next-label">${np.tomorrow ? 'Tomorrow' : 'Next'}</div>
-        <div class="next-name">${PMETA[np.key].name} <span class="num" style="color:var(--ink-2);font-size:17px;font-weight:500">${fmtTime(np.at)}</span></div>
-        <div class="next-meta num">in <b>${fmtCountdown(np.at - new Date())}</b>${np.tomorrow ? ' · new day' : ''}</div>
-      </div>
-    </div>
+    ${dayArc(who)}
 
     <div class="prayers stagger">${rows}</div>
     <div class="section-title">Your streak</div>
@@ -1733,7 +1832,10 @@ function viewReview() {
         <div class="eyebrow">${parseDay(today).toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
          <h1>Review</h1>
        </div>
-       <button class="icon-btn" data-act="open-settings" aria-label="Settings">${I.sliders}</button>
+       <div class="head-actions">
+         ${themeToggleButton()}
+         <button class="theme-btn" data-act="open-settings" aria-label="Settings">${I.sliders}</button>
+       </div>
     </header>
 
     ${dayHistory(who, p)}
@@ -1768,11 +1870,19 @@ const scoreDescription = (score, field) => field === 'productivity'
 
 function scoreControl(field, label, value, question) {
   const tone = field === 'happiness' ? 'satisfaction' : 'productivity';
+  const circ = 207.35;
+  const offset = (circ * (1 - value / 10)).toFixed(2);
   return `<section class="score-control card ${tone}" data-score-control="${field}" style="--score:${value}">
     <input type="hidden" name="${field}" value="${value}">
     <div class="score-top">
       <div><div class="score-label">${label}</div><p>${question}</p></div>
-      <div class="score-dial" aria-hidden="true"><b class="num score-value">${value}</b><small>/ 10</small></div>
+      <div class="score-dial" aria-hidden="true">
+        <svg class="score-dial-svg" viewBox="0 0 76 76">
+          <circle class="bg" cx="38" cy="38" r="33"></circle>
+          <circle class="fg" cx="38" cy="38" r="33" stroke-dasharray="${circ}" stroke-dashoffset="${offset}"></circle>
+        </svg>
+        <b class="num score-value">${value}</b><small>/ 10</small>
+      </div>
     </div>
     <div class="score-choices" role="radiogroup" aria-label="${label} out of 10">
       ${Array.from({ length: 10 }, (_, i) => i + 1).map((n) => `<button type="button" role="radio" data-act="score-pick" data-score="${n}"
@@ -1781,6 +1891,27 @@ function scoreControl(field, label, value, question) {
     </div>
     <div class="score-foot"><span>1 · Very low</span><strong class="score-description">${scoreDescription(value, field)}</strong><span>10 · Excellent</span></div>
   </section>`;
+}
+
+function smoothPath(points, yMin, yMax) {
+  if (points.length < 2) return '';
+  let d = `M${points[0].x} ${points[0].y}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i - 1] || points[i];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2] || p2;
+    const x1 = Number(p1.x);
+    const y1 = Number(p1.y);
+    const x2 = Number(p2.x);
+    const y2 = Number(p2.y);
+    const cp1x = x1 + (x2 - Number(p0.x)) / 6;
+    const cp1y = clamp(y1 + (y2 - Number(p0.y)) / 6, yMin, yMax);
+    const cp2x = x2 - (Number(p3.x) - x1) / 6;
+    const cp2y = clamp(y2 - (Number(p3.y) - y1) / 6, yMin, yMax);
+    d += ` C${cp1x.toFixed(1)} ${cp1y.toFixed(1)}, ${cp2x.toFixed(1)} ${cp2y.toFixed(1)}, ${x2} ${y2}`;
+  }
+  return d;
 }
 
 /** Plot only recorded scores. Missing days never become zero. */
@@ -1795,34 +1926,65 @@ function gradeTrend(who, partner) {
   }
   const reviews = people.map((member) => days.map((day) => reviewFor(member.id, day)));
   const w = 320, h = 146, left = 27, right = 10, top = 12, bottom = 22;
+  const yMin = top, yMax = h - bottom;
   const x = (i) => left + (days.length === 1 ? .5 : i / (days.length - 1)) * (w - left - right);
-  const y = (score) => top + ((10 - score) / 9) * (h - top - bottom);
+  const y = (score) => top + ((10 - score) / 9) * (yMax - top);
   const grid = [1, 5, 10].map((n) => `<line class="grid" x1="${left}" x2="${w - right}" y1="${y(n)}" y2="${y(n)}"/><text class="axis" x="${left - 7}" y="${y(n) + 3}">${n}</text>`).join('');
   const firstDay = days.length && parseDay(days[0]).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
 
   return `
     <div class="section-title">Scores over time</div>
     ${[['happiness', 'Satisfaction'], ['productivity', 'Productivity']].map(([field, label]) => {
+      const gradId = `naGrad-${field}`;
       const series = people.map((member, index) => {
         const points = reviews[index].flatMap((review, i) => {
           const score = displayedScore(review?.[field]);
           return score === null ? [] : [{ day: days[i], score, x: x(i).toFixed(1), y: y(score).toFixed(1) }];
         });
-        return { name: member.name, style: index === 0 ? 'mine' : 'partner', points };
+        const avg = points.length ? (points.reduce((sum, pt) => sum + pt.score, 0) / points.length).toFixed(1) : null;
+        return { name: member.name, style: index === 0 ? 'mine' : 'partner', points, avg };
+      });
+      const chartData = days.flatMap((day, i) => {
+        const entries = series.flatMap((s) => {
+          const pt = s.points.find((p) => p.day === day);
+          return pt ? [{ name: s.name, style: s.style, score: pt.score, y: Number(pt.y) }] : [];
+        });
+        if (!entries.length) return [];
+        const shortDate = parseDay(day).toLocaleDateString(LOCALE, { day: 'numeric', month: 'short' });
+        return [{ day, label: shortDate, x: Number(x(i).toFixed(1)), entries }];
       });
       return `<section class="card card-pad grade-trend">
         <h3>${label}</h3>
-        <div class="chart-legend">${series.map(({ name, style, points }) =>
-          `<span><i class="chart-key ${style}" aria-hidden="true"></i>${esc(name)}${points.length ? '' : ' · no scores'}</span>`).join('')}</div>
-        ${series.some(({ points }) => points.length) ? `
-          <svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label} scores for ${esc(people.map(({ name }) => name).join(' and '))}, ${esc(firstDay)} to today, on a scale from 1 to 10">
-            ${grid}
-            ${series.map(({ style, points }) => points.length > 1 ? `<path class="grade-line ${style}" d="${points.map((point, i) => `${i ? 'L' : 'M'}${point.x} ${point.y}`).join(' ')}"/>` : '').join('')}
-            ${series.map(({ name, style, points }) => points.map((point) =>
-              `<circle class="grade-point ${style}" cx="${point.x}" cy="${point.y}" r="${style === 'mine' ? 3 : 4.3}"><title>${esc(name)} · ${esc(dayLabel(point.day))}: ${point.score}/10</title></circle>`
-            ).join('')).join('')}
-          </svg>
-          <div class="chart-x">${days.length > 1 ? `<span>${esc(firstDay)}</span>` : ''}<span>Today</span></div>`
+        <div class="chart-legend">${series.map(({ name, style, avg }) =>
+          `<span class="chart-legend-pill"><i class="chart-key ${style}" aria-hidden="true"></i>${esc(name)}${avg ? ` <small class="num">avg ${avg}</small>` : ' <small>no scores</small>'}</span>`).join('')}</div>
+        ${chartData.length ? `
+          <div class="chart-wrap" data-chart-points="${esc(JSON.stringify(chartData))}">
+            <svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label} scores for ${esc(people.map(({ name }) => name).join(' and '))}, ${esc(firstDay)} to today, on a scale from 1 to 10">
+              <defs>
+                <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="var(--chart-mine)" stop-opacity="0.7"/>
+                  <stop offset="100%" stop-color="var(--chart-mine)" stop-opacity="0"/>
+                </linearGradient>
+              </defs>
+              ${grid}
+              ${series.map(({ style, points }) => {
+                if (points.length < 2) return '';
+                const d = smoothPath(points, yMin, yMax);
+                const area = style === 'mine' ? `<path class="grade-area" fill="url(#${gradId})" d="${d} L${points[points.length - 1].x} ${yMax} L${points[0].x} ${yMax} Z"/>` : '';
+                return `${area}<path class="grade-line ${style}" d="${d}"/>`;
+              }).join('')}
+              ${series.map(({ name, style, points }) => points.map((point) =>
+                `<circle class="grade-point ${style}" cx="${point.x}" cy="${point.y}" r="${style === 'mine' ? 3.2 : 4}"><title>${esc(name)} · ${esc(dayLabel(point.day))}: ${point.score}/10</title></circle>`
+              ).join('')).join('')}
+              <g class="chart-cursor" hidden>
+                <line class="chart-cursor-line" x1="0" x2="0" y1="${yMin}" y2="${yMax}"></line>
+                <circle class="chart-cursor-dot mine" cx="0" cy="0" r="4.6" hidden></circle>
+                <circle class="chart-cursor-dot partner" cx="0" cy="0" r="4.6" hidden></circle>
+              </g>
+            </svg>
+            <div class="chart-x">${days.length > 1 ? `<span>${esc(firstDay)}</span>` : ''}<span>Today</span></div>
+            <div class="chart-tooltip" data-empty="1">Touch or hover chart to inspect daily scores</div>
+          </div>`
           : '<p class="empty-note">No saved scores in this period.</p>'}
       </section>`;
     }).join('')}
@@ -1897,7 +2059,13 @@ function weeklyRecap(who, partner) {
       <div class="recap-scores">${score('satisfaction', 'Satisfaction')}${score('productivity', 'Productivity')}</div>
       <div class="recap-prayer-total">
         <div><span>Prayers that counted</span><strong class="num">${current.kept}<small> / ${current.total}</small></strong></div>
-        <div><b class="num">${pct(current)}%</b>${prior ? delta(pct(current), pct(prior), '%') : '<span class="recap-delta neutral">First week</span>'}</div>
+        <div class="recap-pct-wrap">
+          <div><b class="num">${pct(current)}%</b>${prior ? delta(pct(current), pct(prior), '%') : '<span class="recap-delta neutral">First week</span>'}</div>
+          <svg class="recap-ring" viewBox="0 0 40 40" aria-hidden="true">
+            <circle class="bg" cx="20" cy="20" r="16"></circle>
+            <circle class="fg" cx="20" cy="20" r="16" stroke-dasharray="100.5" stroke-dashoffset="${(100.5 * (1 - pct(current) / 100)).toFixed(1)}"></circle>
+          </svg>
+        </div>
       </div>
       <div class="recap-day-list">${dayCards}</div>
       <div class="recap-key"><i class="ontime"></i>On time <i class="combined"></i>Combined <i class="mosque"></i>Mosque <i class="period"></i>Period <i class="late"></i>Late <i class="missed"></i>Missed</div>
@@ -1913,9 +2081,11 @@ const dailyScoreValue = (value) => displayedScore(value) === null
 
 function dailyScores(memberId, day) {
   const review = reviewFor(memberId, day);
+  const sat = displayedScore(review?.happiness);
+  const prod = displayedScore(review?.productivity);
   return `<div class="their-scores">
-    <div><span>Satisfaction</span>${dailyScoreValue(review?.happiness)}</div>
-    <div><span>Productivity</span>${dailyScoreValue(review?.productivity)}</div>
+    <div><span>Satisfaction</span>${dailyScoreValue(review?.happiness)}<i class="their-score-bar"><u style="--pct:${sat ? sat * 10 : 0}%"></u></i></div>
+    <div class="prod"><span>Productivity</span>${dailyScoreValue(review?.productivity)}<i class="their-score-bar"><u style="--pct:${prod ? prod * 10 : 0}%"></u></i></div>
   </div>`;
 }
 
@@ -1932,7 +2102,7 @@ function dayHistory(who, partner) {
       ${rec?.mosque ? '<small>Mosque</small>' : ''}`;
     return editable(member)
       ? `<button type="button" class="history-prayer-edit" data-act="edit-past-prayer" data-day="${selected}" data-key="${key}"
-          aria-label="Edit ${PMETA[key].name}: ${STATUS_LABEL[state]}${rec?.mosque ? ', mosque' : ''}">${status}<span class="history-edit-label" aria-hidden="true">Edit</span></button>`
+          aria-label="Edit ${PMETA[key].name}: ${STATUS_LABEL[state]}${rec?.mosque ? ', mosque' : ''}">${status}<span class="history-edit-label" aria-hidden="true">${I.pencil} Edit</span></button>`
       : status;
   };
   const scoreRows = [['happiness', 'Satisfaction'], ['productivity', 'Productivity']]
@@ -1949,8 +2119,8 @@ function dayHistory(who, partner) {
       </div>
       ${partner && !sync.isOn() ? '<p class="compare-note">Pair your phones in Settings to see each other’s entries.</p>' : ''}
       <table class="history-table" aria-label="Scores and prayers for ${esc(dayLabel(selected))}">
-        <thead><tr><th scope="col">Entry</th>${people.map((member) => `<th scope="col">${esc(member.name)}
-          ${editable(member) ? `<button type="button" class="history-edit" data-act="edit-past-review" data-day="${selected}">Edit scores</button>` : ''}
+        <thead><tr><th scope="col">Entry</th>${people.map((member) => `<th scope="col"><span class="th-member"><span class="av">${member.avatar}</span>${esc(member.name)}</span>
+          ${editable(member) ? `<button type="button" class="history-edit" data-act="edit-past-review" data-day="${selected}">${I.pencil} Edit scores</button>` : ''}
         </th>`).join('')}</tr></thead>
         <tbody>${scoreRows}</tbody>
         <tbody>${PRAYER_ORDER.map((key) => `<tr><th scope="row">${PMETA[key].name}</th>
@@ -2690,20 +2860,32 @@ const VIEWS = {
   settings: viewSettings,
 };
 
-function pickScore(button) {
-  const control = button.closest('[data-score-control]');
+function pickScore(button, { fromDrag = false } = {}) {
+  const control = button?.closest('[data-score-control]');
   if (!control) return;
+  const input = control.querySelector('input[type="hidden"]');
   const value = Number(button.dataset.score);
-  control.querySelector('input[type="hidden"]').value = value;
+  if (Number(input.value) === value && fromDrag) return;
+  const changed = Number(input.value) !== value;
+  input.value = value;
   const form = control.closest('[data-form="save-review"]');
-  if (!form.dataset.day) S.reviewDraft = {
+  if (form && !form.dataset.day) S.reviewDraft = {
     memberId: actor().id,
     day: dayKey(),
     happiness: Number(form.elements.happiness.value),
     productivity: Number(form.elements.productivity.value),
   };
   control.style.setProperty('--score', value);
-  control.querySelector('.score-value').textContent = value;
+  const valEl = control.querySelector('.score-value');
+  valEl.textContent = value;
+  if (changed) {
+    valEl.classList.remove('score-pop');
+    void valEl.offsetWidth;
+    valEl.classList.add('score-pop');
+    if (fromDrag) haptic(4);
+  }
+  const fg = control.querySelector('.score-dial-svg .fg');
+  if (fg) fg.style.strokeDashoffset = (207.35 * (1 - value / 10)).toFixed(2);
   control.querySelector('.score-description').textContent = scoreDescription(value, control.dataset.scoreControl);
   for (const option of control.querySelectorAll('[data-act="score-pick"]')) {
     const number = Number(option.dataset.score);
@@ -2714,6 +2896,26 @@ function pickScore(button) {
 }
 
 const ACTIONS = {
+  'toggle-theme': async () => {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    S.settings.theme = dark ? 'light' : 'dark';
+    await db.put('meta', { key: 'settings', value: S.settings });
+    haptic(6);
+    applyTheme();
+    refresh();
+  },
+  'copy-verse': async (el) => {
+    const day = el.dataset.day || dayKey();
+    const v = dailyVerse(day);
+    const text = `“${v[verseLanguage]}”\n— Surah ${v.surah} (${v.ref})`;
+    try {
+      await navigator.clipboard.writeText(text);
+      haptic(8);
+      toast('Verse copied');
+    } catch {
+      toast('Copy unavailable');
+    }
+  },
   'verse-language': (el) => toggleVerseLanguage(el.dataset.language),
   'verse-history': (el) => showVerseHistory(el.dataset.end),
   tab: (el) => go(el.dataset.view),
@@ -2773,14 +2975,25 @@ const ACTIONS = {
     const { key, status, day: pastDay } = el.dataset;
     if (pastDay && !canEditHistoryDay(pastDay)) return;
     const who = actor();
+    const day = pastDay || dayKey();
+    const prevKept = validPrayerCount(who.id, day);
     el.closest('.sheet-opt')?.classList.add('pop');
-    await savePrayer(who.id, pastDay || dayKey(), key, status);
+    await savePrayer(who.id, day, key, status);
     haptic(10);
     if (!pastDay) S.justLogged = key;
     closeSheet();
     refresh();
+    const nowKept = validPrayerCount(who.id, day);
+    const targetRow = $(`.prow[data-key="${key}"]`);
+    const burstColor = status === 'ontime' ? 'var(--ok)' : status === 'combined' ? 'var(--combined)' : status === 'period' ? 'var(--pink)' : status === 'late' ? 'var(--late)' : 'var(--miss)';
+    if (!pastDay && nowKept === 5 && prevKept < 5) {
+      sparkleBurst(targetRow, ['var(--gold)', 'var(--pink)', 'var(--ok)'], 16);
+      setTimeout(() => toast('All 5 prayers kept today ✦'), 140);
+    } else {
+      if (!pastDay && status !== 'missed') sparkleBurst(targetRow, burstColor, 10);
+      setTimeout(() => toast(`${PMETA[key].name} · ${STATUS_LABEL[status].toLowerCase()}`), 140);
+    }
     setTimeout(() => { S.justLogged = null; }, 950);
-    setTimeout(() => toast(`${PMETA[key].name} · ${STATUS_LABEL[status].toLowerCase()}`), 140);
   },
 
   'toggle-mosque': async (el) => {
@@ -2788,6 +3001,7 @@ const ACTIONS = {
     if (pastDay && !canEditHistoryDay(pastDay)) return;
     const who = actor();
     const day = pastDay || dayKey();
+    const prevKept = validPrayerCount(who.id, day);
     const rec = getPrayer(who.id, day, key);
     const on = !rec?.mosque;
     const status = on && !['ontime', 'late', 'combined'].includes(rec?.status) ? 'ontime' : rec?.status || 'ontime';
@@ -2797,6 +3011,16 @@ const ACTIONS = {
     if (!pastDay) S.justLogged = key;
     else sheetStatus(key, pastDay);
     refresh();
+    const nowKept = validPrayerCount(who.id, day);
+    if (!pastDay && on) {
+      const targetRow = $(`.prow[data-key="${key}"]`);
+      if (nowKept === 5 && prevKept < 5) {
+        sparkleBurst(targetRow, ['var(--gold)', 'var(--pink)'], 16);
+        toast('All 5 prayers kept today ✦');
+      } else {
+        sparkleBurst(targetRow, 'var(--gold)', 10);
+      }
+    }
     setTimeout(() => { S.justLogged = null; }, 900);
   },
 
@@ -2843,6 +3067,7 @@ const ACTIONS = {
     haptic(12);
     closeSheet();
     refresh();
+    sparkleBurst($(`.partner-prayer[data-id="${target}"]`), ['var(--pink)', 'var(--gold)'], 10);
     toast(`Sent ${emoji}`);
   },
 
@@ -3187,6 +3412,12 @@ document.addEventListener('change', (e) => {
 });
 
 document.addEventListener('keydown', (e) => {
+  const arcNode = e.target.closest('.arc-node[data-act="log"]');
+  if (arcNode && (e.key === 'Enter' || e.key === ' ')) {
+    e.preventDefault();
+    sheetStatus(arcNode.dataset.key);
+    return;
+  }
   const option = e.target.closest('[data-act="score-pick"]');
   if (!option) return;
   const delta = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 };
@@ -3196,6 +3427,84 @@ document.addEventListener('keydown', (e) => {
   const target = option.closest('.score-choices').querySelector(`[data-score="${next}"]`);
   pickScore(target);
   target.focus();
+});
+
+let scrubbingScores = null;
+function scrubScoreAt(group, clientX) {
+  const r = group.getBoundingClientRect();
+  if (!r.width) return;
+  const n = clamp(Math.floor(((clientX - r.left) / r.width) * 10) + 1, 1, 10);
+  const btn = group.querySelector(`[data-score="${n}"]`);
+  if (btn) pickScore(btn, { fromDrag: true });
+}
+
+function inspectChartAt(wrap, clientX) {
+  const svg = wrap.querySelector('svg.chart');
+  const tip = wrap.querySelector('.chart-tooltip');
+  const cursor = wrap.querySelector('.chart-cursor');
+  if (!svg || !tip || !cursor) return;
+  let points;
+  try { points = JSON.parse(wrap.dataset.chartPoints || '[]'); } catch { return; }
+  if (!points.length) return;
+  const rect = svg.getBoundingClientRect();
+  if (!rect.width) return;
+  const svgX = ((clientX - rect.left) / rect.width) * 320;
+  let nearest = points[0];
+  let bestDist = Math.abs(svgX - nearest.x);
+  for (let i = 1; i < points.length; i++) {
+    const d = Math.abs(svgX - points[i].x);
+    if (d < bestDist) { bestDist = d; nearest = points[i]; }
+  }
+  cursor.removeAttribute('hidden');
+  const line = cursor.querySelector('.chart-cursor-line');
+  line.setAttribute('x1', nearest.x);
+  line.setAttribute('x2', nearest.x);
+  const mineDot = cursor.querySelector('.chart-cursor-dot.mine');
+  const partnerDot = cursor.querySelector('.chart-cursor-dot.partner');
+  const mineEntry = nearest.entries.find((e) => e.style === 'mine');
+  const partnerEntry = nearest.entries.find((e) => e.style === 'partner');
+  if (mineEntry) { mineDot.removeAttribute('hidden'); mineDot.setAttribute('cx', nearest.x); mineDot.setAttribute('cy', mineEntry.y); }
+  else mineDot.setAttribute('hidden', '');
+  if (partnerEntry) { partnerDot.removeAttribute('hidden'); partnerDot.setAttribute('cx', nearest.x); partnerDot.setAttribute('cy', partnerEntry.y); }
+  else partnerDot.setAttribute('hidden', '');
+  tip.removeAttribute('data-empty');
+  tip.textContent = `${nearest.label} · ${nearest.entries.map((e) => `${e.name} ${e.score}/10`).join(' · ')}`;
+}
+
+document.addEventListener('pointerdown', (e) => {
+  const choices = e.target.closest('.score-choices');
+  if (choices) {
+    scrubbingScores = choices;
+    choices.setPointerCapture?.(e.pointerId);
+    scrubScoreAt(choices, e.clientX);
+    return;
+  }
+  const chartWrap = e.target.closest('.chart-wrap');
+  if (chartWrap) inspectChartAt(chartWrap, e.clientX);
+});
+
+document.addEventListener('pointermove', (e) => {
+  if (scrubbingScores) {
+    scrubScoreAt(scrubbingScores, e.clientX);
+    return;
+  }
+  const chartWrap = e.target.closest('.chart-wrap');
+  if (chartWrap) inspectChartAt(chartWrap, e.clientX);
+});
+
+const stopScrub = () => { scrubbingScores = null; };
+document.addEventListener('pointerup', stopScrub);
+document.addEventListener('pointercancel', stopScrub);
+
+document.addEventListener('pointerout', (e) => {
+  const chartWrap = e.target.closest('.chart-wrap');
+  if (!chartWrap || chartWrap.contains(e.relatedTarget)) return;
+  chartWrap.querySelector('.chart-cursor')?.setAttribute('hidden', '');
+  const tip = chartWrap.querySelector('.chart-tooltip');
+  if (tip) {
+    tip.setAttribute('data-empty', '1');
+    tip.textContent = 'Touch or hover chart to inspect daily scores';
+  }
 });
 
 document.addEventListener('submit', async (e) => {
@@ -3212,6 +3521,7 @@ document.addEventListener('submit', async (e) => {
     const who = actor();
     const day = pastDay || dayKey();
     const existing = reviewFor(who.id, day);
+    const submitRect = form.querySelector('button[type="submit"]')?.getBoundingClientRect();
     const rec = {
       ...existing,
       id: existing?.id || `${who.id}|${day}`,
@@ -3228,6 +3538,9 @@ document.addEventListener('submit', async (e) => {
     if (S.reviewDraft?.memberId === who.id && S.reviewDraft?.day === day) S.reviewDraft = null;
     haptic(14);
     refresh();
+    if (!pastDay && submitRect?.width) {
+      sparkleBurst({ x: submitRect.left + submitRect.width / 2, y: submitRect.top + submitRect.height / 2 }, ['var(--pink)', 'var(--a)'], 12);
+    }
     toast(pastDay ? `Scores saved · ${dayLabel(day)}` : 'Saved · today is kept');
     return;
   }

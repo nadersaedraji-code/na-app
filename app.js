@@ -12,16 +12,17 @@ import {
   METHODS, PRAYER_ORDER, CLUJ_TIME_ZONE, dayTimes, suggest, nextPrayer, fmtTime as formatPrayerTime, fmtCountdown,
 } from './prayertimes.js';
 
-const APP_VERSION = '4.3.5';
+const APP_VERSION = '4.3.6';
 const LOCALE = 'en-GB';
-const FRESH_START_DAY = '2026-11-22';
-const FRESH_START_CUTOFF = Date.parse('2026-11-22T20:15:52Z');
-const COUNTING_START_DAY = '2026-11-23';
+const FRESH_START_DAY = '2026-12-19';
+const FRESH_START_CUTOFF = Date.parse('2026-12-18T10:45:00Z');
+const COUNTING_START_DAY = '2026-12-19';
 
 /* Sample history is off. A new space starts genuinely empty — no
    imaginary prayers from an imaginary partner. */
 const SEED_SAMPLE = false;
 const RELEASES = [
+  { v: '4.3.6', at: '18 Dec 2026', notes: "Weeks now start on Saturday (19 Dec 2026) and earlier history is cleared." },
   { v: '4.3.5', at: '17 Dec 2026', notes: "Weekly recap weeks now run Wednesday to Tuesday." },
   { v: '4.3.4', at: '15 Dec 2026', notes: "Weekly recap weeks now run Tuesday to Monday." },
   { v: '4.3.3', at: '6 Dec 2026', notes: "Compare both people on separate Satisfaction and Productivity charts." },
@@ -415,7 +416,7 @@ async function alignCountingStart() {
 async function resetHistoryForFreshStart() {
   if (!S.members.length) return;
   let reset = (await db.get('meta', 'history-reset'))?.value;
-  if (!reset) {
+  if (!reset || reset.resetDay !== FRESH_START_DAY || reset.cutoff !== FRESH_START_CUTOFF) {
     reset = { cutoff: FRESH_START_CUTOFF, resetDay: FRESH_START_DAY, pending: sync.isOn() };
     sync.discardHistoryWrites();
     for (const store of sync.HISTORY_STORES) {
@@ -1830,14 +1831,14 @@ function gradeTrend(who, partner) {
 
 function weeklyRecap(who, partner) {
   const start = statsStart();
-  const wednesday = (date) => addDays(date, -((date.getDay() + 4) % 7));
+  const saturday = (date) => addDays(date, -((date.getDay() + 1) % 7));
   const weeks = [];
-  const lastTuesday = addDays(wednesday(parseDay(dayKey())), -1);
-  for (let date = wednesday(parseDay(start)); date <= lastTuesday; date = addDays(date, 7)) {
+  const lastFriday = addDays(saturday(parseDay(dayKey())), -1);
+  for (let date = saturday(parseDay(start)); date <= lastFriday; date = addDays(date, 7)) {
     weeks.push({ from: dayKey(date), to: dayKey(addDays(date, 6)) });
   }
   if (!weeks.length) return `<div class="section-title">Weekly recap</div>
-    <div class="card card-pad empty-note">Your first weekly recap appears after Tuesday. No notification needed.</div>`;
+    <div class="card card-pad empty-note">Your first weekly recap appears after Friday. No notification needed.</div>`;
 
   const index = S.recapWeek === null ? weeks.length - 1 : clamp(S.recapWeek, 0, weeks.length - 1);
   const week = weeks[index];

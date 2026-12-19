@@ -5,7 +5,7 @@
    User data lives in IndexedDB and is never touched here.
    ============================================================ */
 
-const VERSION = '5.0.0';
+const VERSION = '5.0.1';
 const CACHE = `na-shell-${VERSION}`;
 
 const ASSETS = [

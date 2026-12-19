@@ -12,16 +12,17 @@ import {
   METHODS, PRAYER_ORDER, CLUJ_TIME_ZONE, dayTimes, suggest, nextPrayer, fmtTime as formatPrayerTime, fmtCountdown,
 } from './prayertimes.js';
 
-const APP_VERSION = '5.0.0';
+const APP_VERSION = '5.0.1';
 const LOCALE = 'en-GB';
-const FRESH_START_DAY = '2026-12-19';
-const FRESH_START_CUTOFF = Date.parse('2026-12-18T10:45:00Z');
-const COUNTING_START_DAY = '2026-12-19';
+const FRESH_START_DAY = '2026-12-20';
+const FRESH_START_CUTOFF = Date.parse('2026-12-19T19:52:00Z');
+const COUNTING_START_DAY = '2026-12-20';
 
 /* Sample history is off. A new space starts genuinely empty — no
    imaginary prayers from an imaginary partner. */
 const SEED_SAMPLE = false;
 const RELEASES = [
+  { v: '5.0.1', at: '19 Dec 2026', notes: "Clear all prior data and start counting and weeks fresh on Sunday, 20 Dec 2026." },
   { v: '5.0.0', at: '19 Dec 2026', notes: "Luminous Sanctuary v5.0.0 redesign: Islamic geometric filigree, Hijri header, unified prayer timeline, rising score pillars, dual-area charts, and compact glass capsule dock." },
   { v: '4.4.0', at: '18 Dec 2026', notes: "Elevated Celestial Sanctuary design with interactive Day Arc, drag-to-rate score controls, and touch-scrubbable trend charts." },
   { v: '4.3.6', at: '18 Dec 2026', notes: "Weeks now start on Saturday (19 Dec 2026) and earlier history is cleared." },
@@ -2041,14 +2042,14 @@ function gradeTrend(who, partner) {
 
 function weeklyRecap(who, partner) {
   const start = statsStart();
-  const saturday = (date) => addDays(date, -((date.getDay() + 1) % 7));
+  const sunday = (date) => addDays(date, -date.getDay());
   const weeks = [];
-  const lastFriday = addDays(saturday(parseDay(dayKey())), -1);
-  for (let date = saturday(parseDay(start)); date <= lastFriday; date = addDays(date, 7)) {
+  const lastSaturday = addDays(sunday(parseDay(dayKey())), -1);
+  for (let date = sunday(parseDay(start)); date <= lastSaturday; date = addDays(date, 7)) {
     weeks.push({ from: dayKey(date), to: dayKey(addDays(date, 6)) });
   }
   if (!weeks.length) return `<div class="section-title">Weekly recap</div>
-    <div class="card card-pad empty-note">Your first weekly recap appears after Friday. No notification needed.</div>`;
+    <div class="card card-pad empty-note">Your first weekly recap appears after Saturday. No notification needed.</div>`;
 
   const index = S.recapWeek === null ? weeks.length - 1 : clamp(S.recapWeek, 0, weeks.length - 1);
   const week = weeks[index];

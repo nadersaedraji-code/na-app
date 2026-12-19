@@ -12,7 +12,7 @@ import {
   METHODS, PRAYER_ORDER, CLUJ_TIME_ZONE, dayTimes, suggest, nextPrayer, fmtTime as formatPrayerTime, fmtCountdown,
 } from './prayertimes.js';
 
-const APP_VERSION = '4.4.0';
+const APP_VERSION = '5.0.0';
 const LOCALE = 'en-GB';
 const FRESH_START_DAY = '2026-12-19';
 const FRESH_START_CUTOFF = Date.parse('2026-12-18T10:45:00Z');
@@ -22,6 +22,7 @@ const COUNTING_START_DAY = '2026-12-19';
    imaginary prayers from an imaginary partner. */
 const SEED_SAMPLE = false;
 const RELEASES = [
+  { v: '5.0.0', at: '19 Dec 2026', notes: "Luminous Sanctuary v5.0.0 redesign: Islamic geometric filigree, Hijri header, unified prayer timeline, rising score pillars, dual-area charts, and compact glass capsule dock." },
   { v: '4.4.0', at: '18 Dec 2026', notes: "Elevated Celestial Sanctuary design with interactive Day Arc, drag-to-rate score controls, and touch-scrubbable trend charts." },
   { v: '4.3.6', at: '18 Dec 2026', notes: "Weeks now start on Saturday (19 Dec 2026) and earlier history is cleared." },
   { v: '4.3.5', at: '17 Dec 2026', notes: "Weekly recap weeks now run Wednesday to Tuesday." },
@@ -338,6 +339,20 @@ const parseDay = (k) => { const [y, m, d] = k.split('-').map(Number); return new
 const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
 const dayLabel = (k) => parseDay(k).toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' });
 
+function hijriLabel(date = new Date()) {
+  try {
+    return new Intl.DateTimeFormat('en-GB-u-ca-islamic-umalqura', {
+      day: 'numeric', month: 'long', year: 'numeric',
+    }).format(date).replace(/\s*AH$/i, '');
+  } catch {
+    return '';
+  }
+}
+
+const VERSE_CORNER_SVG = '<svg class="verse-corner %POS%" viewBox="0 0 20 20" fill="none" aria-hidden="true"><path d="M1 12V4a3 3 0 0 1 3-3h8M1 6h4a2 2 0 0 1 2-2V1" stroke="currentColor" stroke-width="1" stroke-linecap="round"/></svg>';
+const verseCorners = () => ['tl', 'tr', 'bl', 'br'].map((p) => VERSE_CORNER_SVG.replace('%POS%', p)).join('');
+const ROSETTE_SVG = '<svg viewBox="0 0 24 24" fill="none" aria-hidden="true"><rect x="6" y="6" width="12" height="12" stroke="currentColor" stroke-width="1.2"/><rect x="6" y="6" width="12" height="12" transform="rotate(45 12 12)" stroke="currentColor" stroke-width="1.2"/><circle cx="12" cy="12" r="1.8" fill="currentColor"/></svg>';
+
 function greeting() {
   const h = new Date().getHours();
   if (h < 5) return 'Still awake';
@@ -369,15 +384,17 @@ function verseText(day) {
 function verseCard(day = dayKey(), welcome = false) {
   return `
     <section class="verse card" data-verse-day="${day}">
+      ${verseCorners()}
       <div class="verse-header">
         <div class="verse-label"${welcome ? ' id="daily-verse-title"' : ''}>Verse of the day</div>
         ${verseLanguageButtons()}
       </div>
-      <div class="verse-emblem" aria-hidden="true">✦</div>
+      <div class="verse-emblem" aria-hidden="true">${ROSETTE_SVG}</div>
       ${verseText(day)}
       ${welcome ? '' : `<div class="verse-actions">
-        <button class="btn ghost verse-history-button" type="button" data-act="verse-history">Verse history</button>
-        <button class="btn ghost" type="button" data-act="copy-verse" data-day="${day}" aria-label="Copy daily verse">${I.copy}<span>Copy</span></button>
+        <button class="vlink" type="button" data-act="verse-history">Verse history</button>
+        <span class="vdot" aria-hidden="true"></span>
+        <button class="vlink" type="button" data-act="copy-verse" data-day="${day}" aria-label="Copy daily verse">${I.copy}<span>Copy</span></button>
       </div>`}
     </section>`;
 }
@@ -709,7 +726,7 @@ function applyTheme() {
   const dark = pref === 'dark' || (pref === 'system' && !window.matchMedia('(prefers-color-scheme: light)').matches);
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   const meta = document.querySelector('meta[name="theme-color"]');
-  if (meta) meta.setAttribute('content', dark ? '#0F0B14' : '#F8F0F1');
+  if (meta) meta.setAttribute('content', dark ? '#0B0810' : '#FBF7F4');
   applySky();
 }
 
@@ -1465,31 +1482,34 @@ function dayArc(who) {
 
   const P = (frac) => {
     const th = Math.PI * (1 - Math.min(1, Math.max(0, frac)));
-    return [150 + 138 * Math.cos(th), 82 - 68 * Math.sin(th)];
+    return [150 + 132 * Math.cos(th), 84 - 66 * Math.sin(th)];
   };
 
   const [x0, y0] = P(0);
   const [x1, y1] = P(1);
   const [xc, yc] = P(f);
 
-  const dots = PRAYER_ORDER.map((k) => {
+  const dots = PRAYER_ORDER.map((k, idx) => {
     const frac = (t[k].getTime() - fajr) / span;
     const [x, y] = P(frac);
     const r = getPrayer(who.id, day, k);
     const st = r?.mosque ? 'mosque' : r?.status || 'pending';
     const stLabel = r?.mosque ? 'At the mosque' : (STATUS_LABEL[st] || st);
     const active = now >= t[k].getTime() && now < t.onTimeEnd[k].getTime();
-    const labelY = Math.min(99, y + 13.5);
+    const anchor = idx === 0 ? 'start' : idx >= 3 ? 'end' : 'middle';
+    const lx = idx === 0 ? x - 2 : idx === 3 ? x - 6 : idx === 4 ? x + 2 : x;
+    const ly = idx === 0 || idx === 4 ? y + 14 : y + 13.5;
     return `<g class="arc-node" data-act="log" data-key="${k}" data-active="${active ? '1' : '0'}" role="button" tabindex="0" aria-label="Log ${PMETA[k].name} (${stLabel})">
       <circle class="arc-hit" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="11"></circle>
-      ${active ? `<circle class="arc-node-pulse" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8"></circle>` : ''}
-      <circle class="arc-dot" data-state="${st}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${active ? '5.2' : '4.5'}"></circle>
-      <text class="arc-node-lbl" x="${x.toFixed(1)}" y="${labelY.toFixed(1)}">${PMETA[k].name[0]}</text>
+      ${active ? `<circle class="arc-node-pulse" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="8.5"></circle>` : ''}
+      <circle class="arc-dot" data-state="${st}" cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${active ? '5.2' : '4.4'}"></circle>
+      <text class="arc-node-lbl" x="${lx.toFixed(1)}" y="${Math.min(101, ly).toFixed(1)}" text-anchor="${anchor}">${PMETA[k].name}</text>
     </g>`;
   }).join('');
 
   const np = nextPrayer(t);
   const night = now >= isha || now < fajr;
+  const kept = validPrayerCount(who.id, day);
   const sourceTag = clujSelected()
     ? `<span class="arc-source">${(np.tomorrow ? t.nextFajrSource : t.source) === 'mawaqit' ? 'Mawaqit · Cluj' : 'Calculated · Cluj'}</span>`
     : '';
@@ -1504,14 +1524,26 @@ function dayArc(who) {
         <div class="arc-in num">in <b data-live-countdown="${np.at.getTime()}">${fmtCountdown(np.at - new Date())}</b></div>
       </div>
 
-      <svg class="arc-svg" viewBox="0 0 300 106">
-        ${night ? `<defs><mask id="naMoonMask">
-          <rect width="300" height="106" fill="#000"/>
-          <circle cx="${xc.toFixed(1)}" cy="${yc.toFixed(1)}" r="5.9" fill="#fff"/>
-          <circle cx="${(xc + 2.7).toFixed(1)}" cy="${(yc - 1.2).toFixed(1)}" r="5.1" fill="#000"/>
-        </mask></defs>` : ''}
-        <path class="arc-track" pathLength="1" d="M${x0.toFixed(1)} ${y0.toFixed(1)} A 138 68 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}"/>
-        ${f > 0.003 ? `<path class="arc-fill" pathLength="1" d="M${x0.toFixed(1)} ${y0.toFixed(1)} A 138 68 0 0 1 ${xc.toFixed(1)} ${yc.toFixed(1)}"/>` : ''}
+      <svg class="arc-svg" viewBox="0 0 300 108">
+        <defs>
+          <linearGradient id="naArcStroke" x1="0%" y1="0%" x2="100%" y2="0%">
+            <stop offset="0%" stop-color="#F29BB8"/>
+            <stop offset="100%" stop-color="#E4BE74"/>
+          </linearGradient>
+          <linearGradient id="naDomeGrad" x1="0%" y1="0%" x2="0%" y2="100%">
+            <stop offset="0%" stop-color="#F29BB8" stop-opacity="0.45"/>
+            <stop offset="100%" stop-color="#F29BB8" stop-opacity="0"/>
+          </linearGradient>
+          ${night ? `<mask id="naMoonMask">
+            <rect width="300" height="108" fill="#000"/>
+            <circle cx="${xc.toFixed(1)}" cy="${yc.toFixed(1)}" r="5.9" fill="#fff"/>
+            <circle cx="${(xc + 2.7).toFixed(1)}" cy="${(yc - 1.2).toFixed(1)}" r="5.1" fill="#000"/>
+          </mask>` : ''}
+        </defs>
+        <line class="arc-horizon" x1="12" x2="288" y1="84" y2="84"></line>
+        ${f > 0.01 ? `<path class="arc-dome" fill="url(#naDomeGrad)" d="M${x0.toFixed(1)} ${y0.toFixed(1)} A 132 66 0 0 1 ${xc.toFixed(1)} ${yc.toFixed(1)} L${xc.toFixed(1)} 84 L${x0.toFixed(1)} 84 Z"/>` : ''}
+        <path class="arc-track" pathLength="1" d="M${x0.toFixed(1)} ${y0.toFixed(1)} A 132 66 0 0 1 ${x1.toFixed(1)} ${y1.toFixed(1)}"/>
+        ${f > 0.003 ? `<path class="arc-fill" pathLength="1" d="M${x0.toFixed(1)} ${y0.toFixed(1)} A 132 66 0 0 1 ${xc.toFixed(1)} ${yc.toFixed(1)}"/>` : ''}
         ${dots}
         <circle class="arc-halo${night ? ' night' : ''}" cx="${xc.toFixed(1)}" cy="${yc.toFixed(1)}" r="11"></circle>
         ${night
@@ -1521,7 +1553,7 @@ function dayArc(who) {
 
       <div class="arc-foot">
         <span>Fajr <b class="num">${fmtTime(t.fajr)}</b></span>
-        <span class="arc-now-label">tap a prayer</span>
+        <span class="arc-now-label num">${kept} / 5 kept</span>
         <span>Isha <b class="num">${fmtTime(t.isha)}</b></span>
       </div>
     </section>`;
@@ -1715,10 +1747,10 @@ function viewPrayer() {
     <div class="card partner" style="--partner-tone:${p.color || 'var(--pink)'}">
       <div class="partner-head">
         <div class="who">
-          <span class="avatar" style="box-shadow:0 0 0 2px ${p.color}55, 0 0 14px -4px ${p.color}55">${p.avatar}</span>
+          <span class="avatar">${p.avatar}</span>
           <span>
             <h2 class="name">${esc(p.name)} today</h2>
-            <span class="count num">${pCount} of 5 count toward the streak</span>
+            <span class="count num">${pCount} of 5 kept toward the streak</span>
           </span>
         </div>
         <div class="partner-ring-wrap" aria-hidden="true">
@@ -1734,30 +1766,37 @@ function viewPrayer() {
         ${PRAYER_ORDER.map((k) => {
           const r = getPrayer(p.id, today, k);
           const st = r?.status || 'pending';
+          const dotState = r?.mosque ? 'mosque' : st;
           const react = r ? reactionFor(who.id, 'prayer', r.id) : null;
           return `<button class="partner-prayer" data-act="react-prayer" data-id="${r?.id || ''}" ${r ? '' : 'disabled'}
             aria-label="${esc(p.name)} · ${PMETA[k].name} · ${STATUS_LABEL[st]}${r?.mosque ? ' · mosque' : ''}${r ? ' · send a reaction' : ''}">
+            <span class="partner-dot ${dotState}" aria-hidden="true"></span>
             <span class="partner-prayer-name">${PMETA[k].name}</span>
             ${r?.mosque ? `<span class="partner-mosque">${I.mosque} Mosque</span>` : ''}
-            <span class="pill ${st}"><span class="dot"></span>${STATUS_LABEL[st]}</span>
+            <span class="pill ${st}">${STATUS_LABEL[st]}</span>
             ${react ? `<span class="partner-react-badge" aria-hidden="true">${react.emoji}</span>` : (r ? '<span class="partner-cheer-hint" aria-hidden="true">♡</span>' : '')}
           </button>`;
         }).join('')}
       </div>
-      <button class="btn ghost wide partner-history" type="button" data-act="streak-day" data-day="${today}">View daily history</button>
+      <button class="partner-history" type="button" data-act="streak-day" data-day="${today}">View daily history <span aria-hidden="true">›</span></button>
     </div>` : `
     <div class="card card-pad" style="text-align:center">
-      <div style="font-size:15px;font-weight:600;margin-bottom:4px">Room for one more</div>
-      <div style="font-size:13.5px;color:var(--ink-3);line-height:1.55">Pair your phones in Settings to see your partner’s prayers and scores here.</div>
+      <div style="font-family:var(--serif);font-size:19px;font-weight:500;margin-bottom:5px">Room for one more</div>
+      <div style="font-size:13px;color:var(--ink-3);line-height:1.55">Pair your phones in Settings to see your partner’s prayers and scores here.</div>
     </div>`;
 
   const week = lastSeven(who.id);
+  const hijri = hijriLabel();
 
   return `
     <header class="head">
-      <div>
-        <div class="eyebrow">${new Date().toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
-        <h1>${greeting()},<br>${esc(who.name)}</h1>
+      <div class="head-meta">
+        <div class="eyebrow">
+          <span>${new Date().toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+          ${hijri ? `<span class="sep" aria-hidden="true">·</span><span class="hijri">${esc(hijri)}</span>` : ''}
+        </div>
+        <div class="head-greeting">${greeting()},</div>
+        <h1>${esc(who.name)}</h1>
       </div>
       <div class="head-actions">
         ${themeToggleButton()}
@@ -1826,28 +1865,32 @@ function viewReview() {
   const draft = S.reviewDraft?.memberId === who.id && S.reviewDraft?.day === today
     ? S.reviewDraft : null;
 
+  const hijri = hijriLabel(parseDay(today));
   return `
     <header class="head">
-      <div>
-        <div class="eyebrow">${parseDay(today).toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' })}</div>
-         <h1>Review</h1>
-       </div>
-       <div class="head-actions">
-         ${themeToggleButton()}
-         <button class="theme-btn" data-act="open-settings" aria-label="Settings">${I.sliders}</button>
-       </div>
+      <div class="head-meta">
+        <div class="eyebrow">
+          <span>${parseDay(today).toLocaleDateString(LOCALE, { weekday: 'long', day: 'numeric', month: 'long' })}</span>
+          ${hijri ? `<span class="sep" aria-hidden="true">·</span><span class="hijri">${esc(hijri)}</span>` : ''}
+        </div>
+        <h1>Review</h1>
+      </div>
+      <div class="head-actions">
+        ${themeToggleButton()}
+        <button class="theme-btn" data-act="open-settings" aria-label="Settings">${I.sliders}</button>
+      </div>
     </header>
 
     ${dayHistory(who, p)}
 
-    ${!isPreview() ? '<button class="btn ghost wide history-shortcut" type="button" data-act="edit-history">Edit past entries</button>' : ''}
+    ${!isPreview() ? `<button class="history-shortcut" type="button" data-act="edit-history">${I.pencil}<span>Edit past entries</span></button>` : ''}
 
     <div class="section-title">Your scores today</div>
     <form class="review-form" data-form="save-review">
        ${reviewControls(mine, draft)}
-      <div class="card card-pad">
+      <div class="card review-save-wrap">
        <button class="btn primary wide" type="submit">${saved ? 'Update today' : 'Save today'}</button>
-        ${saved ? `<div style="text-align:center;font-size:12px;color:var(--ink-3);margin-top:10px">Saved · edit past scores in A day in full</div>` : ''}
+        ${saved ? `<div class="review-save-note">Saved · edit past scores in A day in full</div>` : ''}
       </div>
     </form>
 
@@ -1886,7 +1929,7 @@ function scoreControl(field, label, value, question) {
     </div>
     <div class="score-choices" role="radiogroup" aria-label="${label} out of 10">
       ${Array.from({ length: 10 }, (_, i) => i + 1).map((n) => `<button type="button" role="radio" data-act="score-pick" data-score="${n}"
-        aria-label="${n} out of 10" aria-checked="${n === value}" tabindex="${n === value ? '0' : '-1'}"
+        style="--n:${n}" aria-label="${n} out of 10" aria-checked="${n === value}" tabindex="${n === value ? '0' : '-1'}"
         class="${n <= value ? 'filled' : ''}">${n}</button>`).join('')}
     </div>
     <div class="score-foot"><span>1 · Very low</span><strong class="score-description">${scoreDescription(value, field)}</strong><span>10 · Excellent</span></div>
@@ -1962,15 +2005,20 @@ function gradeTrend(who, partner) {
             <svg class="chart" viewBox="0 0 ${w} ${h}" role="img" aria-label="${label} scores for ${esc(people.map(({ name }) => name).join(' and '))}, ${esc(firstDay)} to today, on a scale from 1 to 10">
               <defs>
                 <linearGradient id="${gradId}" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="var(--chart-mine)" stop-opacity="0.7"/>
+                  <stop offset="0%" stop-color="var(--chart-mine)" stop-opacity="0.72"/>
                   <stop offset="100%" stop-color="var(--chart-mine)" stop-opacity="0"/>
+                </linearGradient>
+                <linearGradient id="${gradId}-p" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stop-color="var(--chart-partner)" stop-opacity="0.6"/>
+                  <stop offset="100%" stop-color="var(--chart-partner)" stop-opacity="0"/>
                 </linearGradient>
               </defs>
               ${grid}
               ${series.map(({ style, points }) => {
                 if (points.length < 2) return '';
                 const d = smoothPath(points, yMin, yMax);
-                const area = style === 'mine' ? `<path class="grade-area" fill="url(#${gradId})" d="${d} L${points[points.length - 1].x} ${yMax} L${points[0].x} ${yMax} Z"/>` : '';
+                const fill = style === 'mine' ? gradId : `${gradId}-p`;
+                const area = `<path class="grade-area ${style}" fill="url(#${fill})" d="${d} L${points[points.length - 1].x} ${yMax} L${points[0].x} ${yMax} Z"/>`;
                 return `${area}<path class="grade-line ${style}" d="${d}"/>`;
               }).join('')}
               ${series.map(({ name, style, points }) => points.map((point) =>
@@ -2095,6 +2143,7 @@ function dayHistory(who, partner) {
   const selected = S.historyDay && S.historyDay >= start && S.historyDay <= today ? S.historyDay : today;
   const people = partner ? [who, partner] : [who];
   const editable = (member) => member.id === S.viewerId && canEditHistoryDay(selected);
+  const prettySelected = parseDay(selected).toLocaleDateString(LOCALE, { weekday: 'short', day: 'numeric', month: 'short' });
   const prayerCell = (member, key) => {
     const rec = getPrayer(member.id, selected, key);
     const state = rec?.status || 'pending';
@@ -2102,7 +2151,7 @@ function dayHistory(who, partner) {
       ${rec?.mosque ? '<small>Mosque</small>' : ''}`;
     return editable(member)
       ? `<button type="button" class="history-prayer-edit" data-act="edit-past-prayer" data-day="${selected}" data-key="${key}"
-          aria-label="Edit ${PMETA[key].name}: ${STATUS_LABEL[state]}${rec?.mosque ? ', mosque' : ''}">${status}<span class="history-edit-label" aria-hidden="true">${I.pencil} Edit</span></button>`
+          aria-label="Edit ${PMETA[key].name}: ${STATUS_LABEL[state]}${rec?.mosque ? ', mosque' : ''}">${status}<span class="history-edit-pen" aria-hidden="true">${I.pencil}</span></button>`
       : status;
   };
   const scoreRows = [['happiness', 'Satisfaction'], ['productivity', 'Productivity']]
@@ -2111,16 +2160,20 @@ function dayHistory(who, partner) {
     </tr>`).join('');
   return `
     <div class="section-title">A day in full</div>
-    <section class="card card-pad day-history" tabindex="-1" aria-label="A day in full">
+    <section class="card day-history" tabindex="-1" aria-label="A day in full">
       <div class="history-date">
         <button data-act="history-prev" aria-label="Previous day" ${selected <= start ? 'disabled' : ''}>‹</button>
-        <label for="history-day">Day <input id="history-day" type="date" min="${start}" max="${today}" value="${selected}"></label>
+        <label class="history-date-picker" for="history-day">
+          <span>${esc(selected === today ? `Today · ${prettySelected}` : prettySelected)}</span>
+          ${I.calendar}
+          <input id="history-day" type="date" min="${start}" max="${today}" value="${selected}">
+        </label>
         <button data-act="history-next" aria-label="Next day" ${selected >= today ? 'disabled' : ''}>›</button>
       </div>
       ${partner && !sync.isOn() ? '<p class="compare-note">Pair your phones in Settings to see each other’s entries.</p>' : ''}
       <table class="history-table" aria-label="Scores and prayers for ${esc(dayLabel(selected))}">
         <thead><tr><th scope="col">Entry</th>${people.map((member) => `<th scope="col"><span class="th-member"><span class="av">${member.avatar}</span>${esc(member.name)}</span>
-          ${editable(member) ? `<button type="button" class="history-edit" data-act="edit-past-review" data-day="${selected}">${I.pencil} Edit scores</button>` : ''}
+          ${editable(member) ? `<button type="button" class="history-edit" data-act="edit-past-review" data-day="${selected}">${I.pencil} Scores</button>` : ''}
         </th>`).join('')}</tr></thead>
         <tbody>${scoreRows}</tbody>
         <tbody>${PRAYER_ORDER.map((key) => `<tr><th scope="row">${PMETA[key].name}</th>
@@ -2511,26 +2564,26 @@ function sheetStatus(key, pastDay) {
   const rec = getPrayer(who.id, day, key);
   const sug = suggest(t, key, new Date());
   const opts = [
-    ['ontime', 'On time', 'Inside the window', 'var(--ok)'],
-    ['combined', 'Combined', 'Prayed with another prayer · counts for the streak', 'var(--combined)'],
-    ['late', 'Late', 'Prayed, after the window', 'var(--late)'],
-    ['missed', 'Missed', 'Not prayed in the window', 'var(--miss)'],
-    ['period', 'Period', 'Excused — counts for the streak', 'var(--pink)'],
+    ['ontime', 'On time', 'Inside the window', 'var(--ok)', '✓'],
+    ['combined', 'Combined', 'Prayed with another prayer · counts for the streak', 'var(--combined)', '↔'],
+    ['late', 'Late', 'Prayed, after the window', 'var(--late)', '◔'],
+    ['missed', 'Missed', 'Not prayed in the window', 'var(--miss)', '✕'],
+    ['period', 'Period', 'Excused — counts for the streak', 'var(--pink)', '—'],
   ];
 
   openSheet(`
     <div class="grip"></div>
-    <h3>${PMETA[key].name} <span style="color:var(--ink-3);font-size:14px;font-weight:400">${PMETA[key].ar}</span></h3>
+    <h3>${PMETA[key].name} <span style="font-family:var(--arabic);color:var(--ink-3);font-size:20px;font-weight:400">${PMETA[key].ar}</span></h3>
     <p class="sheet-sub num">${pastDay ? `${esc(dayLabel(day))} · ` : ''}${fmtTime(t[key])} – ${fmtTime(t.onTimeEnd[key])}${pastDay ? '' : ` · ${sug === 'ontime' ? 'still on time' : sug === 'late' ? 'late now' : 'window closed'}`}</p>
     <div class="sheet-list">
-      ${opts.map(([val, label, sub, color]) => `
-        <button class="sheet-opt" data-act="set-status" data-key="${key}" data-status="${val}" ${dateAttr} ${rec?.status === val ? 'data-active="true"' : ''}>
-          <span class="sw" style="background:${color}"></span>
+      ${opts.map(([val, label, sub, color, glyph]) => `
+        <button class="sheet-opt" style="--opt-c:${color}" data-act="set-status" data-key="${key}" data-status="${val}" ${dateAttr} ${rec?.status === val ? 'data-active="true"' : ''}>
+          <span class="opt-ico" aria-hidden="true">${glyph}</span>
           <span class="lbl">${label}<span class="sub">${sub}</span></span>
-          ${rec?.status === val ? '<span style="color:var(--ink-2)">✓</span>' : ''}
+          ${rec?.status === val ? `<span style="color:${color};font-weight:700">✓</span>` : ''}
         </button>`).join('')}
-      <button class="sheet-opt" data-act="toggle-mosque" data-key="${key}" ${dateAttr}>
-        <span class="sw" style="background:var(--gold)"></span>
+      <button class="sheet-opt" style="--opt-c:var(--gold)" data-act="toggle-mosque" data-key="${key}" ${dateAttr} ${rec?.mosque ? 'data-active="true"' : ''}>
+        <span class="opt-ico" aria-hidden="true">${I.mosque}</span>
         <span class="lbl">Prayed at the mosque<span class="sub">Counts for the streak even if late</span></span>
         <span class="switch" role="switch" aria-checked="${!!rec?.mosque}"></span>
       </button>

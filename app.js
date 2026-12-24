@@ -12,7 +12,7 @@ import {
   METHODS, PRAYER_ORDER, CLUJ_TIME_ZONE, dayTimes, suggest, nextPrayer, fmtTime as formatPrayerTime, fmtCountdown,
 } from './prayertimes.js';
 
-const APP_VERSION = '5.1.0';
+const APP_VERSION = '5.1.1';
 const LOCALE = 'en-GB';
 const FRESH_START_DAY = '2026-12-20';
 const FRESH_START_CUTOFF = Date.parse('2026-12-19T19:52:00Z');
@@ -21,7 +21,9 @@ const COUNTING_START_DAY = '2026-12-20';
 /* Sample history is off. A new space starts genuinely empty — no
    imaginary prayers from an imaginary partner. */
 const SEED_SAMPLE = false;
+const SHOW_SCORES = false;
 const RELEASES = [
+  { v: '5.1.1', at: '24 Dec 2026', notes: "Temporarily hide Satisfaction and Productivity sections while keeping all saved data intact." },
   { v: '5.1.0', at: '24 Dec 2026', notes: "Add optional Sunnah before Fajr (+1 bonus toward daily & weekly counts) with authentic hadith guide." },
   { v: '5.0.1', at: '19 Dec 2026', notes: "Clear all prior data and start counting and weeks fresh on Sunday, 20 Dec 2026." },
   { v: '5.0.0', at: '19 Dec 2026', notes: "Luminous Sanctuary v5.0.0 redesign: Islamic geometric filigree, Hijri header, unified prayer timeline, rising score pillars, dual-area charts, and compact glass capsule dock." },
@@ -1888,7 +1890,7 @@ function viewPrayer() {
           <b class="num">${pCount + pBonus}/5</b>
         </div>
       </div>
-      ${dailyScores(p.id, today)}
+      ${SHOW_SCORES ? dailyScores(p.id, today) : ''}
       <div class="partner-prayers">
         ${partnerSunnahRow}
         ${PRAYER_ORDER.map((k) => {
@@ -2015,7 +2017,7 @@ function viewReview() {
 
     ${!isPreview() ? `<button class="history-shortcut" type="button" data-act="edit-history">${I.pencil}<span>Edit past entries</span></button>` : ''}
 
-    <div class="section-title">Your scores today</div>
+    ${SHOW_SCORES ? `<div class="section-title">Your scores today</div>
     <form class="review-form" data-form="save-review">
        ${reviewControls(mine, draft)}
       <div class="card review-save-wrap">
@@ -2028,7 +2030,7 @@ function viewReview() {
       <summary>Score trends and weekly recap</summary>
       ${gradeTrend(who, p)}
       ${weeklyRecap(who, p)}
-    </details>
+    </details>` : weeklyRecap(who, p)}
   `;
 }
 
@@ -2239,7 +2241,7 @@ function weeklyRecap(who, partner) {
         <button data-act="recap-person" data-person="mine" aria-pressed="${member.id === who.id}">Mine</button>
         <button data-act="recap-person" data-person="partner" aria-pressed="${member.id === partner.id}">${esc(partner.name)}</button>
       </div>` : ''}
-      <div class="recap-scores">${score('satisfaction', 'Satisfaction')}${score('productivity', 'Productivity')}</div>
+      ${SHOW_SCORES ? `<div class="recap-scores">${score('satisfaction', 'Satisfaction')}${score('productivity', 'Productivity')}</div>` : ''}
       <div class="recap-prayer-total">
         <div>
           <span>Prayers that counted</span>
@@ -2318,11 +2320,11 @@ function dayHistory(who, partner) {
         <button data-act="history-next" aria-label="Next day" ${selected >= today ? 'disabled' : ''}>›</button>
       </div>
       ${partner && !sync.isOn() ? '<p class="compare-note">Pair your phones in Settings to see each other’s entries.</p>' : ''}
-      <table class="history-table" aria-label="Scores and prayers for ${esc(dayLabel(selected))}">
-        <thead><tr><th scope="col">Entry</th>${people.map((member) => `<th scope="col"><span class="th-member"><span class="av">${member.avatar}</span>${esc(member.name)}</span>
-          ${editable(member) ? `<button type="button" class="history-edit" data-act="edit-past-review" data-day="${selected}">${I.pencil} Scores</button>` : ''}
+      <table class="history-table" aria-label="${SHOW_SCORES ? 'Scores and prayers' : 'Prayers'} for ${esc(dayLabel(selected))}">
+        <thead><tr><th scope="col">${SHOW_SCORES ? 'Entry' : 'Prayer'}</th>${people.map((member) => `<th scope="col"><span class="th-member"><span class="av">${member.avatar}</span>${esc(member.name)}</span>
+          ${SHOW_SCORES && editable(member) ? `<button type="button" class="history-edit" data-act="edit-past-review" data-day="${selected}">${I.pencil} Scores</button>` : ''}
         </th>`).join('')}</tr></thead>
-        <tbody>${scoreRows}</tbody>
+        ${SHOW_SCORES ? `<tbody>${scoreRows}</tbody>` : ''}
         <tbody>
           <tr class="history-sunnah-row"><th scope="row">Sunnah Fajr<small>Optional +1</small></th>
             ${people.map((member) => `<td>${sunnahCell(member)}</td>`).join('')}</tr>
@@ -3165,7 +3167,7 @@ const ACTIONS = {
     });
   },
   'edit-past-review': (el) => {
-    if (canEditHistoryDay(el.dataset.day)) sheetPastReview(el.dataset.day);
+    if (SHOW_SCORES && canEditHistoryDay(el.dataset.day)) sheetPastReview(el.dataset.day);
   },
   'edit-past-prayer': (el) => {
     if (canEditHistoryDay(el.dataset.day)) sheetStatus(el.dataset.key, el.dataset.day);

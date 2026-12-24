@@ -1254,3 +1254,107 @@ button:focus-visible,a:focus-visible,[role="button"]:focus-visible,[tabindex]:fo
   .ambient::before,.ambient::after,.live-dot,.arc-node-pulse,.onboard .mark{animation:none !important;}
   .sparkle-layer{display:none !important;}
 }
+
+/* ---------- Optional Sunnah before Fajr (+1 Bonus) ---------- */
+.prow-sunnah-wrap{
+  position:relative;border-bottom:1px solid var(--line);
+  background:linear-gradient(125deg,color-mix(in srgb,var(--gold) 8%,transparent),transparent 72%);
+}
+.prow-sunnah-wrap::before{
+  content:"";position:absolute;left:0;top:10px;bottom:10px;width:3px;border-radius:0 3px 3px 0;
+  background:color-mix(in srgb,var(--gold) 42%,transparent);transition:background .25s;pointer-events:none;
+}
+.prow-sunnah-wrap[data-state="sunnah"]{
+  background:linear-gradient(110deg,color-mix(in srgb,var(--gold) 18%,transparent),color-mix(in srgb,var(--pink) 5%,transparent) 76%);
+}
+.prow-sunnah-wrap[data-state="sunnah"]::before{background:var(--gold);}
+.prow.sunnah{border-bottom:0;padding-bottom:8px;}
+.prow.sunnah::before{display:none;}
+.prow.sunnah .glyph{
+  color:var(--gold-ink);background:var(--gold-soft);
+  border-color:color-mix(in srgb,var(--gold) 30%,transparent);
+}
+.prow.sunnah[data-state="sunnah"] .glyph{
+  background:linear-gradient(135deg,color-mix(in srgb,var(--gold) 85%,#fff),var(--gold));
+  border-color:transparent;color:#fff;
+  box-shadow:0 6px 16px -6px color-mix(in srgb,var(--gold) 75%,transparent);
+}
+.sunnah-tag{
+  display:inline-flex;align-items:center;padding:2px 7px;border-radius:999px;
+  background:var(--gold-soft);color:var(--gold-ink);
+  font-family:var(--font);font-size:8.5px;line-height:1.25;letter-spacing:.08em;text-transform:uppercase;font-weight:750;
+}
+.prow-sunnah-bar{display:flex;align-items:center;padding:0 18px 13px 68px;}
+.sunnah-learn-btn{
+  display:inline-flex;align-items:center;gap:6px;padding:5px 12px;border-radius:999px;
+  font-size:11.5px;font-weight:650;color:var(--gold-ink);
+  background:color-mix(in srgb,var(--gold) 11%,var(--card-hi));
+  border:1px solid color-mix(in srgb,var(--gold) 30%,transparent);
+  transition:transform .16s var(--spring),background .2s,border-color .2s;
+}
+.sunnah-learn-btn:hover{background:color-mix(in srgb,var(--gold) 18%,var(--card-hi));border-color:color-mix(in srgb,var(--gold) 48%,transparent);}
+.sunnah-learn-btn:active{transform:scale(.94);}
+.sunnah-learn-btn svg{width:12.5px;height:12.5px;}
+
+.pill.sunnah{color:var(--gold-ink);background:color-mix(in srgb,var(--gold) 20%,transparent);border:1px solid color-mix(in srgb,var(--gold) 34%,transparent);}
+.pill.optional{color:var(--ink-3);background:var(--day-bg);border:1px dashed var(--line-2);}
+
+.partner-sunnah{background:linear-gradient(90deg,color-mix(in srgb,var(--gold) 8%,transparent),transparent 72%);}
+.partner-dot.sunnah{background:var(--gold);box-shadow:0 0 8px color-mix(in srgb,var(--gold) 70%,transparent);}
+.partner-dot.optional{background:transparent;box-shadow:inset 0 0 0 1.4px var(--gold);opacity:.65;}
+.partner-opt-label{font-size:9.5px;font-weight:650;color:var(--gold-ink);margin-left:5px;letter-spacing:.04em;text-transform:uppercase;opacity:.85;}
+
+.streak-day{position:relative;}
+.sunnah-pip{
+  position:absolute;top:5px;right:5px;width:5.5px;height:5.5px;border-radius:50%;
+  background:var(--gold);box-shadow:0 0 6px color-mix(in srgb,var(--gold) 75%,transparent);
+}
+.streak-bonus{color:var(--gold-ink);font-weight:650;margin-left:4px;}
+.streak-bonus::before{content:"· ";opacity:.6;}
+.week .dot.sunnah{background:linear-gradient(90deg,var(--gold),color-mix(in srgb,var(--gold) 72%,#fff));box-shadow:0 0 6px -1px color-mix(in srgb,var(--gold) 65%,transparent);}
+
+.recap-bonus{display:block;font-size:10.5px;color:var(--gold-ink);font-weight:650;margin-top:2px;}
+.recap-day.has-sunnah{border-color:color-mix(in srgb,var(--gold) 34%,transparent);}
+.recap-day.has-sunnah .recap-marks{gap:1.5px;}
+.recap-day.has-sunnah .recap-marks i{width:3.8px;}
+.recap-marks i.sunnah,.recap-key i.sunnah{background:linear-gradient(180deg,color-mix(in srgb,var(--gold) 88%,#fff),var(--gold));box-shadow:0 0 6px -1px color-mix(in srgb,var(--gold) 65%,transparent);}
+
+.history-sunnah-row th{color:var(--gold-ink);}
+.history-sunnah-row th small{color:var(--ink-3);font-weight:500;letter-spacing:.02em;}
+
+/* ---------- "Learn about it" Educational Dialog ---------- */
+.sunnah-guide{padding:16px;width:min(93vw,500px);}
+.sunnah-guide-hero{margin:0 0 14px;padding:24px 20px 20px;}
+.sunnah-guide-top{display:flex;align-items:center;justify-content:space-between;gap:10px;}
+.sunnah-guide-top form{margin:0;}
+.sunnah-close-btn{
+  padding:5px 12px;border-radius:999px;font-size:11.5px;font-weight:650;
+  color:var(--ink-2);background:var(--day-bg);border:1px solid var(--line);
+}
+.sunnah-close-btn:active{transform:scale(.94);}
+.sunnah-guide-title{font-family:var(--serif);font-size:clamp(24px,6.8vw,30px);font-weight:500;letter-spacing:-.02em;margin-top:6px;line-height:1.1;}
+.sunnah-guide-ar{font-family:var(--arabic);font-size:21px;color:var(--gold-ink);margin-top:4px;line-height:1.6;}
+.sunnah-lead-ar{font-family:var(--arabic);font-size:clamp(22px,6.2vw,28px);line-height:1.85;color:var(--ink);margin:14px auto 8px;max-width:24rem;}
+.sunnah-lead-en{font-family:var(--italic-serif);font-style:italic;font-size:16.5px;line-height:1.45;color:var(--ink);max-width:34ch;margin:0 auto 12px;}
+.sunnah-app-note{
+  padding:12px 15px;border-radius:16px;margin:0 0 14px;
+  background:var(--gold-soft);border:1px solid color-mix(in srgb,var(--gold) 24%,transparent);
+  font-size:12.5px;line-height:1.55;color:var(--ink-2);
+}
+.sunnah-app-note strong{color:var(--gold-ink);}
+.sunnah-guide-list{display:flex;flex-direction:column;gap:10px;}
+.sunnah-hadith{
+  padding:15px 17px;border-radius:18px;
+  background:var(--card-flat);border:1px solid var(--line);text-align:left;
+}
+.sunnah-hadith h3{font-family:var(--serif);font-size:16.5px;font-weight:500;color:var(--ink);margin-bottom:5px;}
+.sunnah-quote{font-size:13.5px;line-height:1.55;color:var(--ink);margin-bottom:5px;}
+.sunnah-detail{font-size:12px;line-height:1.5;color:var(--ink-3);margin-bottom:8px;}
+.sunnah-source-link{
+  display:inline-flex;align-items:center;gap:4px;font-size:11px;font-weight:650;
+  color:var(--gold-ink);text-decoration:none;
+  border-bottom:1px solid color-mix(in srgb,var(--gold) 36%,transparent);
+}
+.sunnah-source-link:hover{border-bottom-color:var(--gold-ink);}
+.sunnah-guide-actions{display:flex;flex-direction:column;gap:6px;margin-top:16px;}
+.sunnah-guide-actions form{margin:0;}

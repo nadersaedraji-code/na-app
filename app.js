@@ -12,7 +12,7 @@ import {
   METHODS, PRAYER_ORDER, CLUJ_TIME_ZONE, dayTimes, suggest, nextPrayer, fmtTime as formatPrayerTime, fmtCountdown,
 } from './prayertimes.js';
 
-const APP_VERSION = '5.0.1';
+const APP_VERSION = '5.1.0';
 const LOCALE = 'en-GB';
 const FRESH_START_DAY = '2026-12-20';
 const FRESH_START_CUTOFF = Date.parse('2026-12-19T19:52:00Z');
@@ -22,6 +22,7 @@ const COUNTING_START_DAY = '2026-12-20';
    imaginary prayers from an imaginary partner. */
 const SEED_SAMPLE = false;
 const RELEASES = [
+  { v: '5.1.0', at: '24 Dec 2026', notes: "Add optional Sunnah before Fajr (+1 bonus toward daily & weekly counts) with authentic hadith guide." },
   { v: '5.0.1', at: '19 Dec 2026', notes: "Clear all prior data and start counting and weeks fresh on Sunday, 20 Dec 2026." },
   { v: '5.0.0', at: '19 Dec 2026', notes: "Luminous Sanctuary v5.0.0 redesign: Islamic geometric filigree, Hijri header, unified prayer timeline, rising score pillars, dual-area charts, and compact glass capsule dock." },
   { v: '4.4.0', at: '18 Dec 2026', notes: "Elevated Celestial Sanctuary design with interactive Day Arc, drag-to-rate score controls, and touch-scrubbable trend charts." },
@@ -107,7 +108,10 @@ const RELEASES = [
   { v: '1.0.0', at: '15 Nov 2026', notes: 'First light — prayers, plans, daily review, and a calendar of every day you share.' },
 ];
 
+const SUNNAH_KEY = 'fajr_sunnah';
+
 const PMETA = {
+  fajr_sunnah: { name: 'Sunnah before Fajr', short: 'Sunnah Fajr', ar: 'سنة الفجر', abbr: 'S' },
   fajr: { name: 'Fajr', ar: 'الفجر', abbr: 'F' },
   dhuhr: { name: 'Dhuhr', ar: 'الظهر', abbr: 'D' },
   asr: { name: 'Asr', ar: 'العصر', abbr: 'A' },
@@ -122,6 +126,8 @@ const STATUS_LABEL = {
   missed: 'Missed',
   period: 'Period',
   pending: 'Not logged',
+  sunnah: '+1 Prayed',
+  optional: 'Optional',
 };
 
 const PALETTE = ['#DE5A87', '#A87FC0', '#E08A6E', '#7FB3D0', '#84BFA3', '#C98FB8'];
@@ -1053,6 +1059,7 @@ const I = {
   copy: icon('<rect x="9" y="9" width="11" height="11" rx="2.4"/><path d="M5 15H4.4A1.8 1.8 0 0 1 2.6 13.2V4.4A1.8 1.8 0 0 1 4.4 2.6h8.8A1.8 1.8 0 0 1 15 4.4V5"/>'),
   pencil: icon('<path d="M16.6 3.4a2.1 2.1 0 0 1 3 3L7.5 18.5 3 20l1.5-4.5Z"/>'),
   sparkle: icon('<path d="m12 3 1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9Z"/>'),
+  book: icon('<path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5Z"/><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M9 8h6"/>'),
 };
 
 const TABS = [
@@ -1157,6 +1164,89 @@ function go(view) {
 const validPrayer = (rec) => !!rec && (['ontime', 'combined', 'period'].includes(rec.status) || rec.mosque === true);
 const validPrayerCount = (memberId, day) =>
   PRAYER_ORDER.filter((key) => validPrayer(getPrayer(memberId, day, key))).length;
+const sunnahPrayed = (memberId, day) => {
+  const rec = getPrayer(memberId, day, SUNNAH_KEY);
+  return !!rec && (rec.status === 'ontime' || rec.mosque === true);
+};
+const keptWithBonus = (memberId, day) =>
+  validPrayerCount(memberId, day) + (sunnahPrayed(memberId, day) ? 1 : 0);
+
+function showSunnahFajrGuide() {
+  const dialog = $('#sunnah-fajr-guide');
+  if (!dialog) return;
+  const who = actor();
+  const today = dayKey();
+  const prayed = who ? sunnahPrayed(who.id, today) : false;
+  const items = [
+    {
+      title: 'Dearer than the whole world',
+      quote: '“They are dearer to me than the whole world.”',
+      detail: 'Reported by ‘Aishah regarding the two voluntary rak‘ahs at the break of dawn.',
+      source: 'Sahih Muslim 725b',
+      url: 'https://sunnah.com/muslim:725b',
+    },
+    {
+      title: 'His ﷺ most guarded voluntary prayer',
+      quote: '“The Prophet (ﷺ) was never more regular and particular in offering any Nawafil than the two rak‘at (Sunna) of the Fajr prayer.”',
+      detail: 'Narrated by ‘Aishah — performed consistently, showing their unmatched rank among voluntary prayers.',
+      source: 'Sahih al-Bukhari 1163',
+      url: 'https://sunnah.com/bukhari:1163',
+    },
+    {
+      title: 'Keep them light and brief',
+      quote: '“The Prophet (ﷺ) used to make the two rak‘at before the Fajr prayer so light that I would wonder whether he recited Al-Fatiha (or not).”',
+      detail: 'Two calm, concise rak‘ahs — easy to protect every morning before Fajr.',
+      source: 'Sahih al-Bukhari 1165',
+      url: 'https://sunnah.com/bukhari:1165',
+    },
+    {
+      title: 'What to recite',
+      quote: 'Surah Al-Kafirun (109) in the first rak‘ah and Surah Al-Ikhlas (112) in the second.',
+      detail: 'Also authentic from Ibn ‘Abbas: Al-Baqarah 2:136 in the first, and Ali ‘Imran 3:52 or 3:64 in the second.',
+      source: 'Sahih Muslim 726 · 727a/b',
+      url: 'https://sunnah.com/muslim:726',
+    },
+    {
+      title: 'If you miss them before Fajr',
+      quote: 'Qays ibn ‘Amr prayed them right after the Fajr congregation because he had missed them beforehand, and the Prophet (ﷺ) remained silent (approving it).',
+      detail: 'Also narrated in at-Tirmidhi 422. Never count them as a burden on your streak — pray them with ease when you can.',
+      source: 'Sunan Abi Dawud 1267 · Tirmidhi 422',
+      url: 'https://sunnah.com/abudawud:1267',
+    },
+  ];
+
+  dialog.innerHTML = `
+    <div class="verse sunnah-guide-hero">
+      ${verseCorners()}
+      <div class="sunnah-guide-top">
+        <span class="verse-label">Optional · 2 Rak‘ahs</span>
+        <form method="dialog"><button type="submit" class="sunnah-close-btn" aria-label="Close">Close</button></form>
+      </div>
+      <div class="verse-emblem" aria-hidden="true">${ROSETTE_SVG}</div>
+      <h2 id="sunnah-guide-title" class="sunnah-guide-title" tabindex="-1">Sunnah before Fajr</h2>
+      <div class="sunnah-guide-ar" lang="ar" dir="rtl">سُنَّةُ الْفَجْرِ</div>
+      <blockquote class="sunnah-lead-ar" lang="ar" dir="rtl">رَكْعَتَا الْفَجْرِ خَيْرٌ مِنَ الدُّنْيَا وَمَا فِيهَا</blockquote>
+      <p class="sunnah-lead-en">“The two rak‘ahs at dawn are better than this world and what it contains.”</p>
+      <a class="sunnah-source-link" href="https://sunnah.com/muslim:725a" target="_blank" rel="noopener noreferrer">Sahih Muslim 725a · Narrated by ‘Aishah</a>
+    </div>
+    <p class="sunnah-app-note">Prayed after Fajr enters and before the obligatory Fajr prayer. In N&amp;A it is <strong>optional</strong>: skipping it never breaks your streak, and praying it adds a <strong>+1 bonus</strong> (e.g. 6/5) to your day and weekly recap.</p>
+    <div class="sunnah-guide-list">
+      ${items.map((it) => `
+        <article class="sunnah-hadith">
+          <h3>${esc(it.title)}</h3>
+          <p class="sunnah-quote">${esc(it.quote)}</p>
+          <p class="sunnah-detail">${esc(it.detail)}</p>
+          <a class="sunnah-source-link" href="${it.url}" target="_blank" rel="noopener noreferrer">${esc(it.source)} ↗</a>
+        </article>`).join('')}
+    </div>
+    <div class="sunnah-guide-actions">
+      ${!isPreview() ? `<button class="btn primary wide" type="button" data-act="toggle-sunnah" data-from-guide="1">${prayed ? '✓ Marked prayed today (+1)' : 'Mark prayed today (+1)'}</button>` : ''}
+      <form method="dialog"><button class="btn ghost wide" type="submit">Close</button></form>
+    </div>`;
+  if (!dialog.open) dialog.showModal();
+  dialog.scrollTop = 0;
+  $('#sunnah-guide-title')?.focus({ preventScroll: true });
+}
 
 function perfectDays(memberId) {
   const days = new Set(S.prayers.filter((r) => r.memberId === memberId).map((r) => r.day));
@@ -1222,15 +1312,18 @@ function streakPanel(member) {
   const today = dayKey();
   const perfect = perfectDays(member.id);
   const progress = validPrayerCount(member.id, today);
+  const bonusToday = sunnahPrayed(member.id, today);
   const week = Array.from({ length: 7 }, (_, i) => {
     const day = dayKey(addDays(parseDay(today), i - 6));
     const kept = validPrayerCount(member.id, day);
+    const hasBonus = sunnahPrayed(member.id, day);
     const before = day < statsStart();
-    return `<button class="streak-day ${perfect.has(day) ? 'complete' : ''} ${day === today ? 'today' : ''}"
+    return `<button class="streak-day ${perfect.has(day) ? 'complete' : ''} ${hasBonus ? 'has-sunnah' : ''} ${day === today ? 'today' : ''}"
       data-act="streak-day" data-day="${day}" ${before ? 'disabled' : ''}
-      aria-label="${esc(dayLabel(day))}: ${before ? 'before counting' : `${kept} of 5 valid prayers${perfect.has(day) ? ', streak day' : ''}`}">
+      aria-label="${esc(dayLabel(day))}: ${before ? 'before counting' : `${kept} of 5 obligatory prayers${hasBonus ? ', plus Sunnah before Fajr (+1)' : ''}${perfect.has(day) ? ', streak day' : ''}`}">
       <span>${parseDay(day).toLocaleDateString(LOCALE, { weekday: 'narrow' })}</span>
-      <i>${perfect.has(day) ? '✦' : kept || '·'}</i>
+      <i>${perfect.has(day) ? '✦' : (kept + (hasBonus ? 1 : 0)) || '·'}</i>
+      ${hasBonus ? '<b class="sunnah-pip" aria-hidden="true"></b>' : ''}
     </button>`;
   }).join('');
   return `<section class="streak-panel card">
@@ -1238,12 +1331,12 @@ function streakPanel(member) {
       <div class="streak-symbol">${flameSvg(26)}</div>
       <div><div class="streak-label">${esc(member.name)}'s prayer streak</div>
         <div class="streak-number num">${streak.current}<span> ${streak.current === 1 ? 'day' : 'days'}</span></div>
-        <div class="streak-detail">${perfect.has(today) ? 'All five count today — your streak grows.' : `${progress} of 5 count today · on time, combined, mosque or period`}</div>
+        <div class="streak-detail">${perfect.has(today) ? 'All five count today — your streak grows.' : `${progress} of 5 count today · on time, combined, mosque or period`}${bonusToday ? ' <span class="streak-bonus">+1 Sunnah</span>' : ''}</div>
       </div>
       <div class="streak-record">Best <b class="num">${streak.best}</b></div>
     </div>
     <div class="streak-days" aria-label="Last seven days">${week}</div>
-    <p class="streak-rule">Each day counts only when all five prayers qualify. Tap a day to see both people’s details.</p>
+    <p class="streak-rule">Each day counts when all five obligatory prayers qualify. Sunnah before Fajr is optional and adds a +1 bonus without affecting streaks.</p>
   </section>`;
 }
 
@@ -1511,6 +1604,7 @@ function dayArc(who) {
   const np = nextPrayer(t);
   const night = now >= isha || now < fajr;
   const kept = validPrayerCount(who.id, day);
+  const hasBonus = sunnahPrayed(who.id, day);
   const sourceTag = clujSelected()
     ? `<span class="arc-source">${(np.tomorrow ? t.nextFajrSource : t.source) === 'mawaqit' ? 'Mawaqit · Cluj' : 'Calculated · Cluj'}</span>`
     : '';
@@ -1554,7 +1648,7 @@ function dayArc(who) {
 
       <div class="arc-foot">
         <span>Fajr <b class="num">${fmtTime(t.fajr)}</b></span>
-        <span class="arc-now-label num">${kept} / 5 kept</span>
+        <span class="arc-now-label num">${kept + (hasBonus ? 1 : 0)} / 5 kept${hasBonus ? ' · +1 Sunnah' : ''}</span>
         <span>Isha <b class="num">${fmtTime(t.isha)}</b></span>
       </div>
     </section>`;
@@ -1721,7 +1815,26 @@ function viewPrayer() {
   const soon = closingSoon(who.id);
   const nowMs = Date.now();
 
-  const rows = PRAYER_ORDER.map((k) => {
+  const sunnahRec = getPrayer(who.id, today, SUNNAH_KEY);
+  const sunnahOn = sunnahPrayed(who.id, today);
+  const sunnahFresh = S.justLogged === SUNNAH_KEY && sunnahOn ? ' data-fresh="1"' : '';
+  const sunnahRow = `
+    <div class="prow-sunnah-wrap" data-state="${sunnahOn ? 'sunnah' : 'optional'}">
+      <button class="prow sunnah" type="button" data-act="toggle-sunnah" data-key="${SUNNAH_KEY}" data-state="${sunnahOn ? 'sunnah' : 'optional'}"${sunnahFresh} style="--flood:var(--gold)"
+        aria-pressed="${sunnahOn}" aria-label="Sunnah before Fajr (${sunnahOn ? 'prayed, plus one bonus' : 'optional, not yet logged'})">
+        <span class="glyph">${sunnahOn ? '✦' : '✧'}</span>
+        <span class="meta">
+          <span class="name">Sunnah before Fajr <span class="sunnah-tag">Optional · +1</span><span class="ar">${PMETA.fajr_sunnah.ar}</span></span>
+          <span class="window num">Before ${fmtTime(t.fajr)} · 2 light rak‘ahs</span>
+        </span>
+        <span class="pill ${sunnahOn ? 'sunnah' : 'optional'}">${sunnahOn ? '+1 Prayed' : 'Optional'}</span>
+      </button>
+      <div class="prow-sunnah-bar">
+        <button class="sunnah-learn-btn" type="button" data-act="learn-fajr-sunnah">${I.book}<span>Learn about it</span></button>
+      </div>
+    </div>`;
+
+  const rows = sunnahRow + PRAYER_ORDER.map((k) => {
     const rec = getPrayer(who.id, today, k);
     const state = rec?.status || 'pending';
     const fresh = S.justLogged === k && state !== 'pending' ? ' data-fresh="1"' : '';
@@ -1743,7 +1856,20 @@ function viewPrayer() {
   }).join('');
 
   const pCount = p ? validPrayerCount(p.id, today) : 0;
+  const pBonus = p && sunnahPrayed(p.id, today) ? 1 : 0;
   const pCirc = 113.1;
+  const partnerSunnahRow = p ? (() => {
+    const r = getPrayer(p.id, today, SUNNAH_KEY);
+    const on = sunnahPrayed(p.id, today);
+    const react = r ? reactionFor(who.id, 'prayer', r.id) : null;
+    return `<button class="partner-prayer partner-sunnah" data-act="react-prayer" data-id="${r?.id || ''}" ${r ? '' : 'disabled'}
+      aria-label="${esc(p.name)} · Sunnah before Fajr · ${on ? 'prayed (+1 bonus)' : 'optional'}${r ? ' · send a reaction' : ''}">
+      <span class="partner-dot ${on ? 'sunnah' : 'optional'}" aria-hidden="true"></span>
+      <span class="partner-prayer-name">Sunnah before Fajr <small class="partner-opt-label">Optional</small></span>
+      <span class="pill ${on ? 'sunnah' : 'optional'}">${on ? '+1 Prayed' : 'Optional'}</span>
+      ${react ? `<span class="partner-react-badge" aria-hidden="true">${react.emoji}</span>` : (r ? '<span class="partner-cheer-hint" aria-hidden="true">♡</span>' : '')}
+    </button>`;
+  })() : '';
   const partnerCard = p ? `
     <div class="card partner" style="--partner-tone:${p.color || 'var(--pink)'}">
       <div class="partner-head">
@@ -1751,19 +1877,20 @@ function viewPrayer() {
           <span class="avatar">${p.avatar}</span>
           <span>
             <h2 class="name">${esc(p.name)} today</h2>
-            <span class="count num">${pCount} of 5 kept toward the streak</span>
+            <span class="count num">${pCount} of 5 kept${pBonus ? ' · +1 Sunnah' : ' toward the streak'}</span>
           </span>
         </div>
         <div class="partner-ring-wrap" aria-hidden="true">
           <svg class="partner-ring" viewBox="0 0 44 44">
             <circle class="bg" cx="22" cy="22" r="18"></circle>
-            <circle class="fg" cx="22" cy="22" r="18" stroke-dasharray="${pCirc}" stroke-dashoffset="${(pCirc * (1 - pCount / 5)).toFixed(1)}"></circle>
+            <circle class="fg" cx="22" cy="22" r="18" stroke-dasharray="${pCirc}" stroke-dashoffset="${(pCirc * (1 - Math.min(1, pCount / 5))).toFixed(1)}"></circle>
           </svg>
-          <b class="num">${pCount}/5</b>
+          <b class="num">${pCount + pBonus}/5</b>
         </div>
       </div>
       ${dailyScores(p.id, today)}
       <div class="partner-prayers">
+        ${partnerSunnahRow}
         ${PRAYER_ORDER.map((k) => {
           const r = getPrayer(p.id, today, k);
           const st = r?.status || 'pending';
@@ -1842,7 +1969,9 @@ function lastSeven(memberId) {
     const d = addDays(today, -i);
     const k = dayKey(d);
     if (k >= statsStart()) possible += 5;
-    const dots = PRAYER_ORDER.map((p) => {
+    const bonus = k >= statsStart() && sunnahPrayed(memberId, k);
+    if (bonus) total++;
+    const dots = (bonus ? '<i class="dot sunnah" title="Sunnah before Fajr (+1)"></i>' : '') + PRAYER_ORDER.map((p) => {
       const r = getPrayer(memberId, k, p);
       if (k >= statsStart() && validPrayer(r)) total++;
       return `<i class="dot ${r?.status || ''}"></i>`;
@@ -2066,14 +2195,16 @@ function weeklyRecap(who, partner) {
         const prayer = getPrayer(member.id, day, key);
         return prayer?.mosque ? 'mosque' : prayer?.status || 'pending';
       });
-      days.push({ day, review, statuses });
+      const bonus = sunnahPrayed(member.id, day);
+      days.push({ day, review, statuses, bonus });
     }
     const average = (field) => {
       const values = days.map((d) => displayedScore(d.review?.[field])).filter(Number.isFinite);
       return values.length ? values.reduce((sum, n) => sum + n, 0) / values.length : null;
     };
-    const kept = days.reduce((n, d) => n + validPrayerCount(member.id, d.day), 0);
-    return { days, kept, total: days.length * 5, satisfaction: average('happiness'), productivity: average('productivity') };
+    const bonusCount = days.filter((d) => d.bonus).length;
+    const kept = days.reduce((n, d) => n + validPrayerCount(member.id, d.day), 0) + bonusCount;
+    return { days, kept, bonusCount, total: days.length * 5, satisfaction: average('happiness'), productivity: average('productivity') };
   };
   const current = recap(week);
   const prior = recap(previous);
@@ -2087,12 +2218,15 @@ function weeklyRecap(who, partner) {
     <span>${label}</span><b class="num">${current[key] == null ? '—' : current[key].toFixed(1)}<small>/10</small></b>
     ${delta(current[key], prior?.[key])}
   </div>`;
-  const dayCards = current.days.map(({ day, statuses }) => `
-    <button class="recap-day" data-act="streak-day" data-day="${day}" aria-label="${esc(dayLabel(day))}, ${validPrayerCount(member.id, day)} of 5 valid prayers; show full day">
+  const dayCards = current.days.map(({ day, statuses, bonus }) => {
+    const count = validPrayerCount(member.id, day) + (bonus ? 1 : 0);
+    return `
+    <button class="recap-day ${bonus ? 'has-sunnah' : ''}" data-act="streak-day" data-day="${day}" aria-label="${esc(dayLabel(day))}, ${count} of 5 prayers${bonus ? ' including Sunnah before Fajr (+1)' : ''}; show full day">
       <span>${parseDay(day).toLocaleDateString(LOCALE, { weekday: 'short' })}<small>${parseDay(day).getDate()}</small></span>
-      <span class="recap-marks">${statuses.map((state) => `<i class="${state}" title="${state === 'mosque' ? 'At the mosque' : STATUS_LABEL[state] || state}"></i>`).join('')}</span>
-      <b class="num">${validPrayerCount(member.id, day)}/5</b>
-    </button>`).join('');
+      <span class="recap-marks">${bonus ? '<i class="sunnah" title="Sunnah before Fajr (+1)"></i>' : ''}${statuses.map((state) => `<i class="${state}" title="${state === 'mosque' ? 'At the mosque' : STATUS_LABEL[state] || state}"></i>`).join('')}</span>
+      <b class="num">${count}/5</b>
+    </button>`;
+  }).join('');
 
   return `<div class="section-title">Weekly recap</div>
     <section class="card card-pad weekly-recap">
@@ -2107,17 +2241,21 @@ function weeklyRecap(who, partner) {
       </div>` : ''}
       <div class="recap-scores">${score('satisfaction', 'Satisfaction')}${score('productivity', 'Productivity')}</div>
       <div class="recap-prayer-total">
-        <div><span>Prayers that counted</span><strong class="num">${current.kept}<small> / ${current.total}</small></strong></div>
+        <div>
+          <span>Prayers that counted</span>
+          <strong class="num">${current.kept}<small> / ${current.total}</small></strong>
+          ${current.bonusCount ? `<small class="recap-bonus">Includes +${current.bonusCount} Sunnah before Fajr</small>` : ''}
+        </div>
         <div class="recap-pct-wrap">
           <div><b class="num">${pct(current)}%</b>${prior ? delta(pct(current), pct(prior), '%') : '<span class="recap-delta neutral">First week</span>'}</div>
           <svg class="recap-ring" viewBox="0 0 40 40" aria-hidden="true">
             <circle class="bg" cx="20" cy="20" r="16"></circle>
-            <circle class="fg" cx="20" cy="20" r="16" stroke-dasharray="100.5" stroke-dashoffset="${(100.5 * (1 - pct(current) / 100)).toFixed(1)}"></circle>
+            <circle class="fg" cx="20" cy="20" r="16" stroke-dasharray="100.5" stroke-dashoffset="${(100.5 * (1 - Math.min(1, pct(current) / 100))).toFixed(1)}"></circle>
           </svg>
         </div>
       </div>
       <div class="recap-day-list">${dayCards}</div>
-      <div class="recap-key"><i class="ontime"></i>On time <i class="combined"></i>Combined <i class="mosque"></i>Mosque <i class="period"></i>Period <i class="late"></i>Late <i class="missed"></i>Missed</div>
+      <div class="recap-key"><i class="sunnah"></i>Sunnah (+1) <i class="ontime"></i>On time <i class="combined"></i>Combined <i class="mosque"></i>Mosque <i class="period"></i>Period <i class="late"></i>Late <i class="missed"></i>Missed</div>
       ${weeks.length > 1 ? `<div class="recap-timeline"><span>Earlier weeks</span>
         <div>${weeks.map((w, i) => `<button data-act="recap-week" data-index="${i}" aria-current="${i === index ? 'true' : 'false'}" aria-label="Week ${i + 1}, ${esc(w.to)}" title="${esc(w.from)} – ${esc(w.to)}"><i></i></button>`).join('')}</div>
       </div>` : ''}
@@ -2155,6 +2293,14 @@ function dayHistory(who, partner) {
           aria-label="Edit ${PMETA[key].name}: ${STATUS_LABEL[state]}${rec?.mosque ? ', mosque' : ''}">${status}<span class="history-edit-pen" aria-hidden="true">${I.pencil}</span></button>`
       : status;
   };
+  const sunnahCell = (member) => {
+    const on = sunnahPrayed(member.id, selected);
+    const pill = `<span class="pill ${on ? 'sunnah' : 'optional'}">${on ? '+1 Prayed' : 'Optional'}</span>`;
+    return editable(member)
+      ? `<button type="button" class="history-prayer-edit" data-act="toggle-sunnah" data-day="${selected}"
+          aria-pressed="${on}" aria-label="Toggle Sunnah before Fajr: ${on ? 'prayed (+1 bonus)' : 'optional'}">${pill}<span class="history-edit-pen" aria-hidden="true">${I.pencil}</span></button>`
+      : pill;
+  };
   const scoreRows = [['happiness', 'Satisfaction'], ['productivity', 'Productivity']]
     .map(([field, label]) => `<tr><th scope="row">${label}</th>
       ${people.map((member) => `<td class="history-score">${dailyScoreValue(reviewFor(member.id, selected)?.[field])}</td>`).join('')}
@@ -2177,8 +2323,12 @@ function dayHistory(who, partner) {
           ${editable(member) ? `<button type="button" class="history-edit" data-act="edit-past-review" data-day="${selected}">${I.pencil} Scores</button>` : ''}
         </th>`).join('')}</tr></thead>
         <tbody>${scoreRows}</tbody>
-        <tbody>${PRAYER_ORDER.map((key) => `<tr><th scope="row">${PMETA[key].name}</th>
-          ${people.map((member) => `<td>${prayerCell(member, key)}</td>`).join('')}</tr>`).join('')}</tbody>
+        <tbody>
+          <tr class="history-sunnah-row"><th scope="row">Sunnah Fajr<small>Optional +1</small></th>
+            ${people.map((member) => `<td>${sunnahCell(member)}</td>`).join('')}</tr>
+          ${PRAYER_ORDER.map((key) => `<tr><th scope="row">${PMETA[key].name}</th>
+          ${people.map((member) => `<td>${prayerCell(member, key)}</td>`).join('')}</tr>`).join('')}
+        </tbody>
       </table>
     </section>`;
 }
@@ -3022,6 +3172,35 @@ const ACTIONS = {
   },
   close: () => closeSheet(),
   'open-settings': () => go('settings'),
+
+  'learn-fajr-sunnah': () => showSunnahFajrGuide(),
+
+  'toggle-sunnah': async (el) => {
+    const pastDay = el.dataset.day;
+    if (pastDay && !canEditHistoryDay(pastDay)) return;
+    const who = actor();
+    const day = pastDay || dayKey();
+    const existing = getPrayer(who.id, day, SUNNAH_KEY);
+    if (existing) {
+      S.prayers = S.prayers.filter((p) => p.id !== existing.id);
+      await db.del('prayers', existing.id);
+      haptic(6);
+      refresh();
+      if (el.dataset.fromGuide) showSunnahFajrGuide();
+      toast('Sunnah before Fajr removed');
+      return;
+    }
+    await savePrayer(who.id, day, SUNNAH_KEY, 'ontime');
+    haptic(12);
+    if (!pastDay) S.justLogged = SUNNAH_KEY;
+    refresh();
+    if (el.dataset.fromGuide) showSunnahFajrGuide();
+    const targetRow = $(`.prow[data-key="${SUNNAH_KEY}"]`);
+    if (!pastDay && targetRow) sparkleBurst(targetRow, ['var(--gold)', 'var(--pink)'], 14);
+    else if (el.dataset.fromGuide) sparkleBurst($('#sunnah-fajr-guide .sunnah-guide-actions .btn.primary'), ['var(--gold)', 'var(--pink)'], 12);
+    setTimeout(() => { S.justLogged = null; }, 950);
+    toast('Sunnah before Fajr · +1 bonus ✦');
+  },
 
   log: (el) => sheetStatus(el.dataset.key),
 

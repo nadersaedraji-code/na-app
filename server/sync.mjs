@@ -124,7 +124,7 @@ function pull(body) {
     joy: changed('joy'),
     deletes: state.tombstones
       .filter((t) => t.couple_id === couple.id && new Date(t.deleted_at).getTime() > since)
-      .map((t) => ({ kind: t.kind, id: t.row_id })),
+      .map((t) => ({ kind: t.kind, id: t.row_id, deleted_at: t.deleted_at })),
     server_time: new Date().toISOString(),
   };
 }
@@ -149,9 +149,13 @@ function push(body) {
 
   for (const [table, fields] of tables) {
     for (const row of data[table] || []) {
-      const clean = { couple_id: couple.id, updated_at: clock };
+      const clean = { couple_id: couple.id, updated_at: clock, deleted_at: null };
       for (const f of fields) if (row[f] !== undefined) clean[f] = row[f];
       upsert(table, clean);
+      // Clear any stale tombstone when a record is recreated or updated.
+      state.tombstones = state.tombstones.filter(
+        (t) => !(t.couple_id === couple.id && t.kind === table && t.row_id === row.id)
+      );
     }
   }
 

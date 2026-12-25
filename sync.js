@@ -11,6 +11,7 @@ const SYNCED = new Set(['prayers', 'plan', 'reviews', 'reactions', 'members', 'g
 const QUEUE_KEY = 'na:queue';
 const EPOCH = '1970-01-01T00:00:00.000Z';
 const PULL_OVERLAP_MS = 30_000;
+const RECENT_PUSH_GUARD_MS = 90_000;
 export const HISTORY_STORES = ['prayers', 'plan', 'reviews', 'reactions', 'goals', 'cycles', 'nudges', 'joy'];
 
 let cfg = null;            // { mode, key, base?, url?, apikey?, lastSync? }
@@ -19,10 +20,18 @@ let pollTimer = null;
 let pushTimer = null;
 let busy = false;
 let pulling = false;
+let listenersBound = false;
 let queue = emptyQueue();
+let writeSeq = new Map();       // `${kind}:${id}` -> monotonic local edit counter
+let recentPushed = new Map();   // `${kind}:${id}` -> { localAt, serverAt }
 let onChange = null;
 let onStatus = null;
 let state = 'off';
+
+const bumpSeq = (kind, id) => {
+  const k = `${kind}:${id}`;
+  writeSeq.set(k, (writeSeq.get(k) || 0) + 1);
+};
 
 function emptyQueue() {
   return {
@@ -172,7 +181,7 @@ function fromWire(kind, w) {
 }
 
 /* ---------- transport ---------- */
-async function rpc(name, body) {
+async function rpc(name, body, { keepalive = false } = {}) {
   const url = cfg.mode === 'supabase'
     ? `${(cfg.url || '').replace(/\/+$/, '')}/rest/v1/rpc/${name}`
     : `/api/${name.replace(/^na_/, '')}`;
@@ -183,7 +192,7 @@ async function rpc(name, body) {
     headers.Authorization = `Bearer ${cfg.apikey}`;
   }
 
-  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body) });
+  const res = await fetch(url, { method: 'POST', headers, body: JSON.stringify(body), keepalive });
   if (!res.ok) throw new Error(`${name}: ${res.status} ${(await res.text()).slice(0, 180)}`);
   return res.json();
 }
@@ -213,6 +222,7 @@ export function queueWrite(store, rec) {
   if (!cfg || !SYNCED.has(store) || !rec?.id) return;
   if (rec.demo) return;                 // sample history never travels
   if (store === 'members' && rec.name) { /* still synced, for names */ }
+  bumpSeq(store, rec.id);
   queue[store].set(rec.id, rec);
   queue.deletes.delete(`${store}:${rec.id}`);
   persistQueue();
@@ -221,6 +231,8 @@ export function queueWrite(store, rec) {
 
 export function queueDelete(store, id) {
   if (!cfg || !SYNCED.has(store) || !id) return;
+  bumpSeq(store, id);
+  recentPushed.delete(`${store}:${id}`);
   queue[store].delete(id);
   queue.deletes.set(`${store}:${id}`, { kind: store, id });
   persistQueue();
@@ -262,7 +274,7 @@ export async function finishHistoryReset(cutoff, resetDay) {
 
 function schedulePush() {
   clearTimeout(pushTimer);
-  pushTimer = setTimeout(flush, 500);
+  pushTimer = setTimeout(() => flush(), 200);
 }
 
 function buildPayload() {
@@ -284,7 +296,7 @@ function buildPayload() {
   return empty ? null : payload;
 }
 
-export async function flush() {
+export async function flush({ keepalive = false } = {}) {
   if (!cfg || busy || state === 'gone') return false;
   const payload = buildPayload();
   if (!payload) return true;
@@ -293,20 +305,41 @@ export async function flush() {
     ['prayers', 'plan', 'reviews', 'reactions', 'members', 'goals', 'cycles', 'nudges', 'joy']
       .map((kind) => [kind, new Map(queue[kind])])
   );
+  const sentDeletes = new Map(queue.deletes);
+  const sentSeq = new Map(writeSeq);
   let pushed = false;
   busy = true;
   setState('syncing');
   try {
-    await rpc('na_push', { p_key: cfg.key, p_data: payload });
+    const res = await rpc('na_push', { p_key: cfg.key, p_data: payload }, { keepalive });
+    const serverMs = res?.server_time ? Date.parse(res.server_time) : 0;
+    const now = Date.now();
     pushed = true;
-    // only clear what we actually sent
+    // Clear only exact snapshots that were pushed; preserve edits made mid-flight.
+    const toStamp = [];
     for (const k of ['prayers', 'plan', 'reviews', 'reactions', 'members', 'goals', 'cycles', 'nudges', 'joy']) {
       for (const row of payload[k]) {
-        if (queue[k].get(row.id) === sent[k].get(row.id)) queue[k].delete(row.id);
+        const key = `${k}:${row.id}`;
+        const sentRec = sent[k].get(row.id);
+        if (queue[k].get(row.id) === sentRec) {
+          queue[k].delete(row.id);
+          recentPushed.set(key, { localAt: now, serverAt: Number.isFinite(serverMs) ? serverMs : 0 });
+          if (Number.isFinite(serverMs) && serverMs > 0 && (writeSeq.get(key) || 0) === (sentSeq.get(key) || 0)) {
+            toStamp.push([k, row.id, sentRec?.updatedAt, serverMs]);
+          }
+        }
       }
     }
-    for (const d of payload.deletes) queue.deletes.delete(`${d.kind}:${d.id}`);
+    for (const d of payload.deletes) {
+      const key = `${d.kind}:${d.id}`;
+      if (queue.deletes.get(key) === sentDeletes.get(key)) queue.deletes.delete(key);
+    }
     persistQueue();
+    for (const [k, id, expectedUpdatedAt, nextUpdatedAt] of toStamp) {
+      if ((writeSeq.get(`${k}:${id}`) || 0) === (sentSeq.get(`${k}:${id}`) || 0)) {
+        await db.stampUpdatedAt(k, id, expectedUpdatedAt, nextUpdatedAt);
+      }
+    }
     setState('live');
     return true;
   } catch (err) {
@@ -322,6 +355,12 @@ export async function flush() {
 /* ---------- pull ---------- */
 export async function pull() {
   if (!cfg || pulling) return null;
+  // Always push queued local edits before pulling so a server delta cannot overwrite or delete them.
+  if (busy) return null;
+  if (buildPayload()) {
+    await flush();
+    if (busy) return null;
+  }
   pulling = true;
   try {
     return await pullOnce();
@@ -333,6 +372,7 @@ export async function pull() {
 async function pullOnce() {
   const reset = (await db.get('meta', 'history-reset'))?.value;
   if (reset?.pending && !(await finishHistoryReset(reset.cutoff, reset.resetDay))) return null;
+  const seqAtStart = new Map(writeSeq);
   setState('syncing');
   try {
     const cursor = Date.parse(lastSync);
@@ -340,6 +380,12 @@ async function pullOnce() {
     // snapshot but committed just after it.
     const since = Number.isFinite(cursor) ? new Date(cursor - PULL_OVERLAP_MS).toISOString() : EPOCH;
     const data = await rpc('na_pull', { p_key: cfg.key, p_since: since });
+
+    // Prune expired entries from recentPushed.
+    const now = Date.now();
+    for (const [k, info] of recentPushed) {
+      if (now - info.localAt > RECENT_PUSH_GUARD_MS) recentPushed.delete(k);
+    }
 
     let changed = false;
     const live = new Set();
@@ -353,10 +399,14 @@ async function pullOnce() {
         }
         const key = `${kind}:${w.id}`;
         live.add(key);
+        // Never apply a remote snapshot over an edit made locally during this pull.
+        if ((writeSeq.get(key) || 0) !== (seqAtStart.get(key) || 0)) continue;
+        if (queue[kind].has(w.id) || queue.deletes.has(key)) continue;
         const row = fromWire(kind, w);
         if (!row) continue;
         const existing = await db.get(kind, row.id);
-        if (queue[kind].has(w.id) || queue.deletes.has(key)) continue;
+        const recent = recentPushed.get(key);
+        if (recent && recent.serverAt && row.updatedAt < recent.serverAt) continue;
         const partnerScore = kind === 'reviews' && viewerId && row.memberId !== viewerId;
         if (!partnerScore && existing?.updatedAt > row.updatedAt) continue;
         if (existing?.updatedAt === row.updatedAt && JSON.stringify(existing) === JSON.stringify(row)) continue;
@@ -365,17 +415,31 @@ async function pullOnce() {
       }
     }
     for (const d of data.deletes || []) {
-      // An older tombstone must not undo a row recreated on the server.
-      if (!SYNCED.has(d.kind) || live.has(`${d.kind}:${d.id}`)) continue;
-      if (await db.get(d.kind, d.id) && !queue[d.kind].has(d.id)) {
-        await db.del(d.kind, d.id, { remote: true });
-        changed = true;
+      const key = `${d.kind}:${d.id}`;
+      // An older tombstone must not undo a row recreated on the server or edited locally.
+      if (!SYNCED.has(d.kind) || live.has(key)) continue;
+      if ((writeSeq.get(key) || 0) !== (seqAtStart.get(key) || 0)) continue;
+      if (queue[d.kind].has(d.id) || queue.deletes.has(key)) continue;
+      const existing = await db.get(d.kind, d.id);
+      if (!existing) continue;
+      const deletedMs = d.deleted_at ? Date.parse(d.deleted_at) : NaN;
+      const recent = recentPushed.get(key);
+      if (Number.isFinite(deletedMs)) {
+        // Ignore a tombstone that is older than the row we already hold.
+        if (recent?.serverAt && deletedMs <= recent.serverAt) continue;
+        if (existing.updatedAt && deletedMs < existing.updatedAt) continue;
+      } else if (recent && now - recent.localAt < RECENT_PUSH_GUARD_MS) {
+        // Older server schema omits deleted_at: guard freshly pushed rows from stale tombstones.
+        continue;
       }
+      await db.del(d.kind, d.id, { remote: true });
+      changed = true;
     }
 
     if (data.server_time) {
       lastSync = data.server_time;
-      await db.put('meta', { key: 'sync', value: { ...cfg, lastSync, pullCursorFixed: true } });
+      cfg = { ...cfg, lastSync, pullCursorFixed: true };
+      await db.put('meta', { key: 'sync', value: cfg });
     }
     setState('live');
     if (changed) onChange?.();
@@ -429,19 +493,23 @@ export async function begin(member) {
 
 export function startPolling() {
   clearInterval(pollTimer);
-  pollTimer = setInterval(() => {
-    if (document.visibilityState === 'visible') {
-      if (buildPayload()) flush();
-      pull();
-    }
-  }, 3000);
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') {
-      if (buildPayload()) flush();
-      pull();
-    }
-  });
-  flush();
+  const tick = async () => {
+    if (document.visibilityState !== 'visible') return;
+    if (buildPayload()) await flush();
+    await pull();
+  };
+  pollTimer = setInterval(tick, 3000);
+  if (!listenersBound) {
+    listenersBound = true;
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'visible') tick();
+      else if (buildPayload()) flush({ keepalive: true });
+    });
+    window.addEventListener('pagehide', () => {
+      if (buildPayload()) flush({ keepalive: true });
+    });
+  }
+  if (document.visibilityState === 'visible') tick();
 }
 
 export function attach(handlers) {

@@ -12,7 +12,7 @@ import {
   METHODS, PRAYER_ORDER, CLUJ_TIME_ZONE, dayTimes, suggest, nextPrayer, fmtTime as formatPrayerTime, fmtCountdown,
 } from './prayertimes.js';
 
-const APP_VERSION = '5.1.1';
+const APP_VERSION = '5.1.2';
 const LOCALE = 'en-GB';
 const FRESH_START_DAY = '2026-12-20';
 const FRESH_START_CUTOFF = Date.parse('2026-12-19T19:52:00Z');
@@ -23,6 +23,7 @@ const COUNTING_START_DAY = '2026-12-20';
 const SEED_SAMPLE = false;
 const SHOW_SCORES = false;
 const RELEASES = [
+  { v: '5.1.2', at: '25 Dec 2026', notes: "Fix race conditions and stale tombstones that could unlog saved prayers." },
   { v: '5.1.1', at: '24 Dec 2026', notes: "Temporarily hide Satisfaction and Productivity sections while keeping all saved data intact." },
   { v: '5.1.0', at: '24 Dec 2026', notes: "Add optional Sunnah before Fajr (+1 bonus toward daily & weekly counts) with authentic hadith guide." },
   { v: '5.0.1', at: '19 Dec 2026', notes: "Clear all prior data and start counting and weeks fresh on Sunday, 20 Dec 2026." },
@@ -581,9 +582,10 @@ async function savePrayer(memberId, day, key, status) {
 /** Create or patch one prayer record (status, mosque, …). */
 async function patchPrayer(memberId, day, key, patch) {
   const existing = getPrayer(memberId, day, key);
+  const now = Date.now();
   const rec = {
     id: `${memberId}|${day}|${key}`, memberId, day, key, status: 'ontime', mosque: false,
-    ...existing, ...patch, loggedAt: Date.now(), demo: false,
+    ...existing, ...patch, loggedAt: now, updatedAt: now, demo: false,
   };
   await db.put('prayers', rec);
   const i = S.prayers.findIndex((p) => p.id === rec.id);
@@ -661,7 +663,6 @@ async function boot() {
     }
     if (sync.isOn()) {
       sync.startPolling();
-      sync.pull();
     }
   }
 

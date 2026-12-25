@@ -263,7 +263,7 @@ begin
       coalesce((select jsonb_agg(to_jsonb(j)) from joy j
                 where j.couple_id = cid and j.updated_at > p_since), '[]'::jsonb),
     'deletes',
-      coalesce((select jsonb_agg(jsonb_build_object('kind', t.kind, 'id', t.row_id)) from tombstones t
+      coalesce((select jsonb_agg(jsonb_build_object('kind', t.kind, 'id', t.row_id, 'deleted_at', t.deleted_at)) from tombstones t
                 where t.couple_id = cid and t.deleted_at > p_since), '[]'::jsonb),
     'server_time', now()
   );
@@ -301,6 +301,7 @@ begin
             logged_at = excluded.logged_at,
             updated_at = clock,
             deleted_at = null;
+      delete from tombstones where couple_id = cid and kind = 'prayers' and row_id = r->>'id';
     end loop;
   end if;
 

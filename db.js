@@ -109,6 +109,27 @@ export async function put(store, rec, { remote = false } = {}) {
   return out;
 }
 
+/** Atomically adopt server updatedAt without clobbering a concurrent local edit. */
+export async function stampUpdatedAt(store, key, expectedUpdatedAt, nextUpdatedAt) {
+  const db = await open();
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(store, 'readwrite');
+    const s = tx.objectStore(store);
+    const req = s.get(key);
+    let updated = false;
+    req.onsuccess = () => {
+      const cur = req.result;
+      if (cur && cur.updatedAt === expectedUpdatedAt && cur.updatedAt !== nextUpdatedAt) {
+        s.put({ ...cur, updatedAt: nextUpdatedAt });
+        updated = true;
+      }
+    };
+    tx.oncomplete = () => resolve(updated);
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('Transaction aborted'));
+  });
+}
+
 export async function del(store, key, { remote = false } = {}) {
   const out = await run(store, 'readwrite', (s) => s.delete(key));
   if (!remote) notifyDelete(store, key);
